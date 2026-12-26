@@ -17,8 +17,8 @@ body { font: 500 14px/1.35 var(--font, Inter), Inter, "Segoe UI Variable Text", 
 .wall { position: absolute; inset: -70px; z-index: -3; pointer-events: none; }
 .panel::before { content: ""; position: absolute; inset: 0; z-index: -2; pointer-events: none; background: radial-gradient(120% 90% at 18% -20%, rgb(255 255 255 / .16), transparent 60%), linear-gradient(var(--lift), var(--lift)), linear-gradient(var(--tint), var(--tint)); }
 /* A colour of one's own is laid over the glass, or stands on its own when there is none. */
-:root[data-paint] .panel::before { background: radial-gradient(120% 90% at 18% -20%, rgb(255 255 255 / .2), transparent 60%), var(--paint); opacity: .56; }
-:root[data-paint][data-surface=frosted] .panel::before { opacity: .68; }
+:root[data-paint] .panel::before { background: radial-gradient(120% 90% at 18% -20%, rgb(255 255 255 / .2), transparent 60%), var(--paint); opacity: .66; }
+:root[data-paint][data-surface=frosted] .panel::before { opacity: .76; }
 :root[data-surface=solid] .wall { display: none; }
 :root[data-surface=solid] .panel::before { background: linear-gradient(170deg, #23262f, #16181e); opacity: 1; }
 :root[data-surface=solid][data-ink=dark] .panel::before { background: linear-gradient(170deg, #fff, #eef0f5); }

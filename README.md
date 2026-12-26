@@ -52,6 +52,6 @@ Installed copies look for the newest release a few times a day, download only th
 ## Good to know
 
 - Everything you write stays in one file on your computer. The chosen city is sent to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use. News comes straight from the sites you choose
-- A moving wallpaper is looked at every three seconds, and not while a window fills the screen
+- A moving wallpaper is looked at every three seconds, and not while other windows cover every widget. If the glass shows the wrong picture, choose **Copy the screen** under **Behind the glass** in Settings
 - Widgets that are not pinned stay behind your windows, and are there when you show the desktop
 - Inter, Nunito, Fraunces and JetBrains Mono are used under the SIL Open Font License

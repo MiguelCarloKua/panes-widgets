@@ -104,7 +104,7 @@ export function glass(panel) {
     const colours = style.paint ? [style.paint.from, style.paint.to ?? style.paint.from] : style.surface === "solid" ? ["#1b1d24"] : [];
     if (colours.length) {
       const own = colours.reduce((n, c) => n + (0.2126 * parseInt(c.slice(1, 3), 16) + 0.7152 * parseInt(c.slice(3, 5), 16) + 0.0722 * parseInt(c.slice(5), 16)) / 255 / colours.length, 0);
-      const cover = { liquid: 0.5, frosted: 0.62, solid: 1 }[style.surface];
+      const cover = { liquid: 0.62, frosted: 0.73, solid: 1 }[style.surface];
       bright = bright * (1 - cover) + own * cover;
     }
     // A little slack, so the text does not flicker between black and white while a panel is moved.
