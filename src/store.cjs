@@ -10,7 +10,7 @@ const START = () => ({
   /** Wireless things seen before: id -> { name, kind }. */
   devices: {},
   pomodoro: pomodoro.fresh(),
-  settings: { style: style(), font: null, news: choice(), notify: true, lowBattery: true, units: "c", hours: "auto", sound: true, startup: false, snap: true, updates: true, city: null },
+  settings: { style: style(), font: null, behind: "auto", news: choice(), notify: true, lowBattery: true, units: "c", hours: "auto", sound: true, startup: false, snap: true, updates: true, city: null },
 });
 
 function open(folder) {

@@ -46,7 +46,7 @@ const FACES = ["analog", "digital", "flip"];
 const widget = (id) => db.data.widgets.find((w) => w.id === id);
 const windows = () => [...open.values(), gallery].filter((w) => w && !w.isDestroyed());
 const tell = (name, data) => windows().forEach((w) => w.webContents.send(name, data));
-const share = () => ({ ...db.data, version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, every: L.EVERY, parts: L.PARTS, feeds: Object.fromEntries(Object.entries(news.FEEDS).map(([k, [name]]) => [k, name])), shown: L.todos.shown(db.data.todos), pip: L.buddy(db.data, Date.now(), put), shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
+const share = () => ({ ...db.data, behind: live.about(), version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, every: L.EVERY, parts: L.PARTS, feeds: Object.fromEntries(Object.entries(news.FEEDS).map(([k, [name]]) => [k, name])), shown: L.todos.shown(db.data.todos), pip: L.buddy(db.data, Date.now(), put), shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
 function change(what) {
   db.set(what);
   tell("state", share());
@@ -279,16 +279,17 @@ async function updateWalls() {
   still = await wallpaper.read(screen.getAllDisplays()).catch((e) => (console.error("[wallpaper]", e.message), {}));
   await updateLive(true);
 }
-let still = {}, looking = false;
+const moving = {};
+let still = {}, looking = false, waiting = false, behind = "";
 /** Moving wallpapers are looked at again and again, and laid over what Windows says is there. */
 async function updateLive(force) {
-  if (looking && !force) return;
+  if (looking) return void (waiting ||= force);
   looking = true;
   const next = { ...still };
   for (const d of screen.getAllDisplays()) if (moving[d.id]) next[d.id] = walls[d.id];
   let changed = force;
   try {
-    const got = await live.read(screen.getAllDisplays());
+    const got = await live.read(screen.getAllDisplays(), { still, mode: db.data.settings.behind, again: force, own: [...open.values()].filter((w) => !w.isDestroyed() && w.isVisible()).map((w) => ({ win: Number(w.getNativeWindowHandle().readBigUInt64LE()), ...screen.dipToScreenRect(w, w.getBounds()) })) });
     for (const d of screen.getAllDisplays()) {
       const it = got[d.id];
       if (it === "same") continue;
@@ -303,11 +304,11 @@ async function updateLive(force) {
     console.error("[live]", e.message);
   }
   looking = false;
-  if (!changed) return;
-  walls = next;
-  tell("wallpaper", walls);
+  const seen = JSON.stringify(live.about());
+  if (seen !== behind) (behind = seen, tell("state", share()));
+  if (changed) (walls = next, tell("wallpaper", walls));
+  if (waiting) (waiting = false, updateLive(true));
 }
-const moving = {};
 
 // ---------- the computer itself
 async function updateHealth() {
@@ -476,11 +477,14 @@ const ACTIONS = {
     pick("units", ["c", "f"]);
     pick("hours", ["auto", "12", "24"]);
     for (const k of ["sound", "snap", "startup", "updates", "notify", "lowBattery"]) if (typeof d?.[k] === "boolean") s[k] = d[k];
+    pick("behind", ["auto", "screen", "plain"]);
     if (d && "font" in d) s.font = L.font(d.font);
     const c = d?.city;
     const moved = c && typeof c.name === "string" && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180;
     if (moved) s.city = { name: c.name.slice(0, 80), area: text(c.area).slice(0, 120), lat: c.lat, lon: c.lon };
+    const other = s.behind !== db.data.settings.behind;
     change({ settings: s });
+    if (other) updateLive(true);
     if (typeof d?.startup === "boolean" && app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.startup });
     if (moved) {
       forecast = null;

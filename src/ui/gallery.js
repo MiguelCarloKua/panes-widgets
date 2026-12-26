@@ -298,6 +298,12 @@ number("long", "Long break minutes", 1, 90);
 number("every", "Rounds before a long break", 2, 10);
 toggle("auto", "Start the next part by itself", () => state.pomodoro.plan.auto, (auto) => act("pomodoro:plan", { auto }));
 title("Panes");
+pick("behind", "Behind the glass", { auto: "Automatic", screen: "Copy the screen", plain: "Plain dark" }, " ");
+{
+  // What was compared is told too, so a picture of this window is enough to find out why a wallpaper is missed.
+  const note = fields.lastElementChild.querySelector("small"), USE = { still: "the Windows wallpaper", window: "a moving wallpaper", screen: "a copy of the screen" };
+  redraw.push(() => setText(note, state.settings.behind === "plain" ? "No wallpaper shows through." : state.settings.behind === "screen" ? "For wallpapers that Automatic misses. Now and then a widget may be missing from a screenshot." : state.behind.length ? state.behind.map((b) => `Showing ${USE[b.use]}${b.name ? ` from ${b.name}` : ""} (${b.about}).`).join(" ") : "Finds moving wallpapers too."));
+}
 toggle("snap", "Space widgets evenly", () => state.settings.snap, (snap) => act("settings", { snap }), "While you drag, they line up and keep the same gap. Hold Alt to place one freely.");
 toggle("startup", "Open when Windows starts", () => state.settings.startup, (startup) => act("settings", { startup }));
 toggle("updates", "Update by itself", () => state.settings.updates, (updates) => act("settings", { updates }), "Looks for a new version a few times a day and installs it when Panes next closes.");
