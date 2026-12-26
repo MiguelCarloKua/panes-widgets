@@ -24,6 +24,7 @@ export const ICON = {
   laptop: icon(`<rect x="4" y="4" width="12" height="8.5" rx="1.8" ${line}/><path d="M2 15.800h16" ${line}/>`),
   other: icon(`<rect x="2.5" y="6" width="13" height="8" rx="2.2" ${line}/><path d="M18 9v2" ${line}/>`),
   bolt: icon('<path d="M11.5 1.5 4 11.500h5L8 18.500l8-10.500h-5.200Z" fill="currentColor"/>'),
+  video: icon(`<rect x="2" y="5" width="11" height="10" rx="2.6" fill="currentColor"/><path d="m14 9 4-2.600v7.200L14 11Z" fill="currentColor"/>`),
   next: icon(`<path d="m8 4.5 5.5 5.500L8 15.5" ${line}/>`),
   cross: icon(`<path d="M4 4l12 12M16 4 4 16" ${line}/>`),
 };

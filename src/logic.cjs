@@ -9,6 +9,7 @@ const TYPES = {
   buddy: { name: "Pip", size: "wide", min: [160, 160] },
   computer: { name: "Computer", size: "small", min: [160, 160] },
   news: { name: "News", size: "large", min: [170, 160] },
+  calendar: { name: "Calendar", size: "large", min: [160, 160] },
 };
 const SIZES = { small: [170, 170], wide: [356, 170], tall: [170, 356], large: [356, 356] };
 /** Room around the glass for its shadow. The window is this much larger on each side. */
@@ -168,7 +169,7 @@ function readTime(typed, now) {
 /** Widgets that show the same. Two computer widgets may well show different things. */
 const alike = (w) => `${w.type}|${w.show?.join() ?? ""}`;
 /** What Pip says and which buttons are under it. `put` holds what was waved away for now. */
-function buddy(data, now, put = {}) {
+function buddy(data, now, put = {}, event = null) {
   const open = data.todos.filter((t) => !t.done);
   const today = open.filter((t) => t.when === "today"), unsorted = open.filter((t) => !t.when);
   const cut = (t) => (t.length > 60 ? `${t.slice(0, 58).trim()}…` : t);
@@ -179,11 +180,13 @@ function buddy(data, now, put = {}) {
     const t = data.todos.find((x) => x.id === p.task);
     return { mood: "focus", say: t ? `Shh. We are on "${cut(t.text)}".` : "Shh. Focus time.", buttons: t && !t.done ? [["I finished it", "todo:toggle", t.id]] : [] };
   }
+  const wait = event ? Math.ceil((event.start - now) / MIN) : Infinity, name = event && cut(event.title);
+  if (wait <= 15 && put.event !== event.id) return { mood: "think", say: `${name} starts in ${wait} min.`, note: event.place || "", buttons: [...(event.join ? [["Join", "event:join", event.id]] : []), ["Got it", "buddy:later", `event:${event.id}`]] };
   if (p.endsAt) return { mood: "happy", say: "Break time. Stand up and stretch a little.", buttons: [] };
   if (twice && !put.twice) return { mood: "think", say: `You have ${twice[1]} ${kind === "Pip" ? kind : kind.toLowerCase()} widgets. Shall I keep just one?`, buttons: [["Keep one", "buddy:one", twice[0]], ["Keep all", "buddy:later", "twice"]] };
   if (unsorted.length && !put.sort) return { mood: "think", say: `Is "${cut(unsorted[0].text)}" for today?`, note: unsorted.length > 1 ? `${unsorted.length} to sort` : "", buttons: [["Today", "buddy:sort", { id: unsorted[0].id, when: "today" }], ["Later", "buddy:sort", { id: unsorted[0].id, when: "later" }], ["Not needed", "todo:remove", unsorted[0].id]] };
   const next = today.filter((t) => t.id !== put.next)[0] ?? today[0];
-  if (next) return { mood: "happy", say: `Next up: ${cut(next.text)}`, note: `${today.length} left today`, buttons: [["Focus on it", "buddy:focus", next.id], ["Done", "todo:toggle", next.id], ...(today.length > 1 ? [["Another", "buddy:next", next.id]] : [])] };
+  if (next) return { mood: "happy", say: `Next up: ${cut(next.text)}`, note: wait <= 90 ? `${wait} min before ${name}` : `${today.length} left today`, buttons: [["Focus on it", "buddy:focus", next.id], ["Done", "todo:toggle", next.id], ...(today.length > 1 ? [["Another", "buddy:next", next.id]] : [])] };
   const later = open.find((t) => t.when === "later");
   const finished = data.todos.filter((t) => t.done && dayOf(t.done) === dayOf(now)).length;
   if (later && !put.later) return { mood: finished ? "cheer" : "happy", say: `${finished ? "All done for today!" : "Nothing for today yet."} Want to take on "${cut(later.text)}"?`, buttons: [["Yes, today", "buddy:sort", { id: later.id, when: "today" }], ["Not today", "buddy:later", "later"]] };

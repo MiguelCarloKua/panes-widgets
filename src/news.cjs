@@ -116,4 +116,4 @@ async function read(chosen) {
   await Promise.all(stories.slice(0, 12).map(async (s) => (s.image = await picture(s.picture))));
   return { at: Date.now(), stories: stories.map(({ picture, ...s }) => s), failed };
 }
-module.exports = { FEEDS, choice, web, readFeed, mix, read, feed };
+module.exports = { FEEDS, choice, web, readFeed, mix, read, feed, take };

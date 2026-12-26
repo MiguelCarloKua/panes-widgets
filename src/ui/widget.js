@@ -6,7 +6,7 @@ const { panes } = window;
 const view = document.getElementById("view");
 const panel = document.getElementById("panel");
 const act = (name, data) => panes.act(name, data).catch((e) => console.error(e));
-let state, weather, health, headlines, me, shown;
+let state, weather, health, headlines, agenda, me, shown;
 
 const hour12 = () => (state.settings.hours === "auto" ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 : state.settings.hours === "12");
 const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: hour12() });
@@ -444,6 +444,107 @@ const KINDS = {
     };
   },
 
+  calendar() {
+    const el = h(`<div class="fit cal"><div class="date"><b></b><strong></strong></div><section class="month"><header><h1></h1><button class="drop round back" aria-label="Month before">${ICON.next}</button><button class="drop round on" aria-label="Month after">${ICON.next}</button></header><div class="grid" role="group"></div></section><section class="list"></section></div>`);
+    view.replaceChildren(el);
+    const DAY = 86_400_000;
+    const midnight = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+    const later = (ms, days) => {
+      const d = new Date(ms);
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime();
+    };
+    // Which day is looked at. null is today, and moves on by itself at midnight.
+    let day = null, month = 0, was = "";
+    const colour = (e) => state.calendars.find((c) => c.id === e.calendar)?.colour ?? "#4aa3ff";
+    const of = (from) => agenda.events.filter((e) => e.start < later(from, 1) && (e.end > from || e.start === from));
+    const wait = (e) => {
+      const min = Math.ceil((e.start - Date.now()) / 60_000);
+      return min <= 0 ? "Now" : min < 60 ? `In ${min} min` : min < 720 && midnight(e.start) === midnight(Date.now()) ? `In ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}` : "";
+    };
+    const time = (e) => (e.allDay ? "All day" : e.end === e.start ? clock(e.start) : midnight(e.start) !== midnight(e.end - 1) ? `${clock(e.start)} to ${new Date(e.end).toLocaleDateString(undefined, { weekday: "short" })} ${clock(e.end)}` : new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", hour12: hour12() }).formatRange(e.start, e.end));
+    const one = (e) => {
+      const li = h(`<div class="event"><i></i><div><b></b><span></span></div>${e.join && e.end > Date.now() && e.start - Date.now() < DAY ? `<button class="drop join">${ICON.video}<span>Join</span></button>` : ""}</div>`);
+      li.style.setProperty("--c", colour(e));
+      li.toggleAttribute("data-over", e.end <= Date.now() && !e.allDay);
+      setText(li.querySelector("b"), e.title);
+      const near = e.start > Date.now() - 1 ? wait(e) : !e.allDay && e.end > Date.now() ? "Now" : "";
+      li.querySelector("span").innerHTML = near ? `<em></em> ` : "";
+      if (near) setText(li.querySelector("em"), near);
+      li.querySelector("span").append(time(e));
+      li.title = [e.title, time(e), e.place].filter(Boolean).join("\n");
+      li.querySelector("button")?.setAttribute("aria-label", `Join ${e.title}`);
+      li.querySelector("button")?.addEventListener("click", () => act("event:join", e.id));
+      return li;
+    };
+    const head = (text) => {
+      const p = h("<p class=\"head\"></p>");
+      p.textContent = text;
+      return p;
+    };
+    const dayName = (ms) => {
+      const n = Math.round((ms - midnight(Date.now())) / DAY);
+      return n === 0 ? "Today" : n === 1 ? "Tomorrow" : new Date(ms).toLocaleDateString(undefined, { weekday: innerWidth < 292 ? "short" : "long", day: "numeric", month: "short" });
+    };
+    const go = (n) => ((month += n), (day = null), draw());
+    el.querySelector(".back").onclick = () => go(-1);
+    el.querySelector(".on").onclick = () => go(1);
+    el.querySelector("h1").onclick = () => ((month = 0), (day = null), draw());
+    function draw() {
+      const now = Date.now(), today = midnight(now), d = new Date(today);
+      setText(el.querySelector(".date b"), d.toLocaleDateString(undefined, { weekday: "long" }));
+      setText(el.querySelector(".date strong"), String(d.getDate()));
+      // The month, starting on the day the person's country starts a week.
+      const first = new Date(d.getFullYear(), d.getMonth() + month, 1), start = new Intl.Locale(navigator.language).getWeekInfo?.().firstDay % 7 || 0;
+      setText(el.querySelector("h1"), first.toLocaleDateString(undefined, { month: "long", ...(first.getFullYear() !== d.getFullYear() && { year: "numeric" }) }));
+      const from = later(first.getTime(), -((first.getDay() - start + 7) % 7)), weeks = Math.ceil(((first.getDay() - start + 7) % 7 + new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()) / 7);
+      const grid = el.querySelector(".grid"), focus = document.activeElement?.dataset?.day;
+      grid.replaceChildren(...[...Array(7)].map((_, i) => h(`<span>${new Date(later(from, i)).toLocaleDateString(undefined, { weekday: "narrow" })}</span>`)), ...[...Array(weeks * 7)].map((_, i) => {
+        const at = later(from, i), x = new Date(at), colours = [...new Set(of(at).map(colour))].slice(0, 3);
+        const b = h(`<button data-day="${at}">${x.getDate()}<i>${colours.map((c) => `<u style="background:${c}"></u>`).join("")}</i></button>`);
+        b.toggleAttribute("data-other", x.getMonth() !== first.getMonth());
+        b.toggleAttribute("data-today", at === today);
+        b.setAttribute("aria-pressed", at === day);
+        b.setAttribute("aria-label", `${x.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}, ${of(at).length} events`);
+        b.onclick = () => ((day = day === at ? null : at), draw());
+        return b;
+      }));
+      if (focus) grid.querySelector(`[data-day="${focus}"]`)?.focus();
+      const list = el.querySelector(".list"), keep = list.scrollTop;
+      const nothing = (text, button, job) => {
+        const n = h(`<div class="none"><span></span>${button ? `<button class="drop">${button}</button>` : ""}</div>`);
+        setText(n.querySelector("span"), text);
+        n.querySelector("button")?.addEventListener("click", job);
+        return n;
+      };
+      if (!state.calendars.length) return void list.replaceChildren(nothing("Your events go here.", "Add calendar", () => act("gallery:open", "settings:calendar")));
+      if (!agenda.loaded) return void list.replaceChildren(nothing("Loading your calendar"));
+      const out = [];
+      if (day !== null) {
+        const all = of(day);
+        out.push(head(dayName(day)), ...(all.length ? all.map(one) : [nothing("Nothing planned.")]));
+      } else {
+        // What is over today is left out, then the days after are shown until there is enough.
+        const rest = of(today).filter((e) => e.allDay || e.end > now);
+        out.push(...(rest.length ? rest.map(one) : [nothing(of(today).length ? "Nothing more today." : "Nothing today.")]));
+        for (let i = 1, n = rest.length; i < 60 && n < 12; i++) {
+          const at = later(today, i), more = of(at).filter((e) => e.start >= at);
+          if (more.length) out.push(head(dayName(at)), ...more.map(one));
+          n += more.length;
+        }
+      }
+      if (agenda.problem) out.push(nothing("The calendar could not be reached just now, so this may be out of date."));
+      list.replaceChildren(...out);
+      list.scrollTop = keep;
+    }
+    return {
+      draw,
+      tick() {
+        const minute = new Date().toDateString() + new Date().getMinutes();
+        if (minute !== was) (was = minute, draw());
+      },
+    };
+  },
+
   news() {
     const el = h(`<div class="fit news"><header><span>News</span><button class="next" aria-label="Next story">${ICON.next}</button></header><div class="stories"></div></div>`);
     view.replaceChildren(el);
@@ -581,6 +682,7 @@ panes.on("state", use);
 panes.on("place", pane.place);
 panes.on("wallpaper", pane.walls);
 panes.on("chime", chime);
+panes.on("calendar", (a) => ((agenda = a), me?.type === "calendar" && shown.draw()));
 panes.on("news", (n) => ((headlines = n), me?.type === "news" && shown.draw()));
 panes.on("health", (x) => ((health = x), me?.type === "computer" && shown.draw()));
 panes.on("weather", (w) => ((weather = w), me?.type === "weather" && shown.draw()));
@@ -588,6 +690,7 @@ const first = await panes.start();
 weather = first.weather;
 health = first.health;
 headlines = first.news;
+agenda = first.calendar;
 pane.walls(first.walls);
 use(first.state);
 (function beat() {

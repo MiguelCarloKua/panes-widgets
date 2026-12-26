@@ -1,7 +1,7 @@
 {
   "name": "panes-widgets",
   "productName": "Panes",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Glass widgets for the Windows desktop",
   "author": "Miguel Kua",
   "private": true,
@@ -50,6 +50,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
+    "ical.js": "^2.2.1",
     "koffi": "^3.5.1"
   },
   "overrides": {

@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const batteries = require("./batteries.cjs");
+const calendar = require("./calendar.cjs");
 const desktop = require("./desktop.cjs");
 const live = require("./live.cjs");
 const L = require("./logic.cjs");
@@ -26,6 +27,9 @@ let health = null;
 let devices = [];
 let warned = [];
 let headlines = null;
+/** id of a calendar -> its events, or { problem } */
+const agendas = new Map();
+let events = [];
 /** What Pip was told to leave for now. Forgotten when the app closes. */
 let put = {};
 /** id of a widget -> its window */
@@ -46,7 +50,9 @@ const FACES = ["analog", "digital", "flip"];
 const widget = (id) => db.data.widgets.find((w) => w.id === id);
 const windows = () => [...open.values(), gallery].filter((w) => w && !w.isDestroyed());
 const tell = (name, data) => windows().forEach((w) => w.webContents.send(name, data));
-const share = () => ({ ...db.data, behind: live.about(), version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, every: L.EVERY, parts: L.PARTS, feeds: Object.fromEntries(Object.entries(news.FEEDS).map(([k, [name]]) => [k, name])), shown: L.todos.shown(db.data.todos), pip: L.buddy(db.data, Date.now(), put), shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
+const agenda = () => ({ events, problem: [...agendas.values()].some((a) => a.problem), loaded: agendas.size > 0 });
+/** What pages get. The addresses of calendars stay here. */
+const share = () => ({ ...db.data, told: undefined, calendars: db.data.calendars.map(({ secret, ...c }) => c), colours: calendar.COLOURS, behind: live.about(), version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, every: L.EVERY, parts: L.PARTS, feeds: Object.fromEntries(Object.entries(news.FEEDS).map(([k, [name]]) => [k, name])), shown: L.todos.shown(db.data.todos), pip: L.buddy(db.data, Date.now(), put, calendar.next(events, Date.now())), shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
 function change(what) {
   db.set(what);
   tell("state", share());
@@ -102,7 +108,7 @@ function show(w) {
 
 function guard(win) {
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === "https://open-meteo.com/") shell.openExternal(url);
+    if (["https://open-meteo.com/", "https://calendar.google.com/calendar/u/0/r/settings"].includes(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -161,6 +167,7 @@ function menuFor(id) {
     ...(w.type === "clock" ? [{ type: "separator" }, face("Clock face", "analog"), face("Digital", "digital"), face("Flip", "flip")] : []),
     ...(w.type === "todo" && db.data.todos.some((t) => t.done) ? [{ type: "separator" }, { label: "Clear done to-dos", click: ACTIONS["todo:clear"] }] : []),
     ...(w.type === "computer" ? [{ type: "separator" }, { label: "Show", submenu: partsMenu(w) }] : []),
+    ...(w.type === "calendar" ? [{ type: "separator" }, { label: "Choose calendars", click: () => openGallery("settings:calendar") }, { label: "Get the latest", click: () => updateCalendars() }] : []),
     ...(w.type === "news" ? [{ type: "separator" }, { label: "Choose the news", click: () => openGallery("settings:news") }, { label: "Get the latest", click: () => updateNews(true) }] : []),
     { type: "separator" },
     { label: "Change its look", click: () => openGallery(`look:${id}`) },
@@ -193,14 +200,14 @@ let alarm;
 function plan() {
   clearTimeout(alarm);
   const now = Date.now();
-  const ends = [db.data.pomodoro.endsAt, ...db.data.widgets.map((w) => w.timer?.endsAt), ...db.data.todos.filter((t) => !t.done || t.every).map((t) => t.at)].filter(Boolean);
+  const ends = [db.data.pomodoro.endsAt, ...db.data.widgets.map((w) => w.timer?.endsAt), ...db.data.todos.filter((t) => !t.done || t.every).map((t) => t.at), calendar.reminders(events, now, db.data.settings.eventLead, db.data.told).at].filter(Number.isFinite);
   if (ends.length) alarm = setTimeout(ring, Math.min(2 ** 31 - 1, Math.max(0, Math.min(...ends) - now)));
 }
-function notify(title, body, sound = true) {
+function notify(title, body, sound = true, click = raise) {
   if (sound) tell("chime");
   if (!db.data.settings.notify || !Notification.isSupported()) return false;
   const n = new Notification({ title, body, silent: true, icon: path.join(UI, "icon.png") });
-  n.on("click", raise);
+  n.on("click", click);
   n.show();
   return true;
 }
@@ -228,6 +235,14 @@ function ring() {
     change({ todos: list });
     if (rings.length > 3) notify(`${rings.length} reminders`, rings.map((t) => t.text).join(", ").slice(0, 200));
     else for (const t of rings) notify(t.text, late(t.at) ? `This was for ${new Date(t.at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}.` : "Reminder from Panes");
+  }
+  const soon = calendar.reminders(events, now, db.data.settings.eventLead, db.data.told).now;
+  if (soon.length) {
+    change({ told: [...db.data.told, ...soon.map((e) => e.id)].slice(-200) });
+    for (const e of soon.slice(0, 4)) {
+      const min = Math.max(1, Math.ceil((e.start - now) / L.MIN)), when = new Date(e.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      notify(e.title, `In ${min} min, at ${when}.${e.place ? ` ${e.place}.` : ""}${e.join ? " Click to join." : ""}`, true, e.join ? () => shell.openExternal(e.join) : raise);
+    }
   }
   plan();
 }
@@ -345,6 +360,43 @@ async function updateNews(fresh) {
   tell("news", headlines);
 }
 
+// ---------- calendars
+async function updateCalendars(only) {
+  await Promise.all(db.data.calendars.filter((c) => !only || c.id === only).map(async (c) => {
+    try {
+      const got = await calendar.update(c);
+      agendas.set(c.id, { events: got.events.map((e) => ({ ...e, calendar: c.id })) });
+    } catch (e) {
+      console.error("[calendar]", e.message);
+      // What was read before is still likely to be right.
+      agendas.set(c.id, { events: agendas.get(c.id)?.events ?? [], problem: true });
+    }
+  }));
+  for (const id of agendas.keys()) if (!db.data.calendars.some((c) => c.id === id)) agendas.delete(id);
+  events = calendar.join([...agendas.values()].map((a) => a.events));
+  tell("calendar", agenda());
+  tell("state", share());
+  ring();
+}
+/** Tries an address before keeping it. Gives { name } or { problem }. */
+async function addCalendar(typed) {
+  const { url, problem } = calendar.address(typed);
+  if (problem) return { problem };
+  if (db.data.calendars.length >= 10) return { problem: "many" };
+  try {
+    const got = await calendar.fetchFrom(url), id = randomUUID();
+    const used = db.data.calendars.map((c) => c.colour);
+    const kept = { id, name: got.name || new URL(url).host, colour: calendar.COLOURS.find((c) => !used.includes(c)) ?? calendar.COLOURS[0], secret: calendar.lock(url) };
+    change({ calendars: [...db.data.calendars, kept] });
+    agendas.set(id, { events: got.events.map((e) => ({ ...e, calendar: id })) });
+    await updateCalendars("none");
+    return { name: kept.name };
+  } catch (e) {
+    console.error("[calendar]", e.message);
+    return { problem: e.problem ?? (/answered 40\d/.test(e.message) ? "refused" : "reach") };
+  }
+}
+
 /** Lines all widgets up on the screen each one is on. */
 function tidy() {
   const byScreen = Map.groupBy(db.data.widgets, (w) => screen.getDisplayMatching(boxOf(w)).id);
@@ -379,7 +431,15 @@ const ACTIONS = {
   "buddy:tell": (d) => ((put = { ...put, sort: false }), addTodos(L.split(text(d)))),
   "buddy:sort": (d) => change({ todos: L.todos.sort(db.data.todos, d?.id, d?.when === "today" ? "today" : "later") }),
   "buddy:next": (d) => ((put = { ...put, next: d }), change({})),
-  "buddy:later": (d) => ((put = { ...put, [d === "later" ? "later" : "twice"]: true }), change({})),
+  "event:join": (d) => {
+    const link = events.find((e) => e.id === d)?.join;
+    if (link) shell.openExternal(link);
+  },
+  "calendar:add": (d) => addCalendar(text(d).slice(0, 2000)),
+  "calendar:remove": (d) => (change({ calendars: db.data.calendars.filter((c) => c.id !== d) }), updateCalendars("none")),
+  "calendar:colour": (d) => /^#[0-9a-f]{6}$/i.test(d?.colour) && change({ calendars: db.data.calendars.map((c) => (c.id === d.id ? { ...c, colour: d.colour } : c)) }),
+  "calendar:refresh": () => updateCalendars(),
+  "buddy:later": (d) => ((put = text(d).startsWith("event:") ? { ...put, event: d.slice(6) } : { ...put, [d === "later" ? "later" : "twice"]: true }), change({})),
   "buddy:focus": (d) => {
     const p = db.data.pomodoro.mode === "focus" ? db.data.pomodoro : L.pomodoro.to(db.data.pomodoro, "focus");
     time({ pomodoro: { ...L.timer.start(p, Date.now()), task: db.data.todos.some((t) => t.id === d) ? d : null } });
@@ -477,6 +537,7 @@ const ACTIONS = {
     pick("units", ["c", "f"]);
     pick("hours", ["auto", "12", "24"]);
     for (const k of ["sound", "snap", "startup", "updates", "notify", "lowBattery"]) if (typeof d?.[k] === "boolean") s[k] = d[k];
+    if ([0, 5, 10, 15, 30, 60].includes(Number(d?.eventLead))) s.eventLead = Number(d.eventLead);
     pick("behind", ["auto", "screen", "plain"]);
     if (d && "font" in d) s.font = L.font(d.font);
     const c = d?.city;
@@ -485,6 +546,7 @@ const ACTIONS = {
     const other = s.behind !== db.data.settings.behind;
     change({ settings: s });
     if (other) updateLive(true);
+    if (d?.eventLead !== undefined) ring();
     if (typeof d?.startup === "boolean" && app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.startup });
     if (moved) {
       forecast = null;
@@ -520,7 +582,7 @@ ipcMain.handle("start", (event) => {
   from(event);
   const win = BrowserWindow.fromWebContents(event.sender);
   setImmediate(() => !win.isDestroyed() && sendPlace(win));
-  return { state: share(), walls, weather: forecast, health, news: headlines, edge: L.EDGE };
+  return { state: share(), walls, weather: forecast, health, news: headlines, calendar: agenda(), edge: L.EDGE };
 });
 ipcMain.handle("act", (event, name, data) => {
   const id = from(event);
@@ -564,16 +626,21 @@ else {
     updateWeather();
     updateHealth().then(updateBatteries);
     updateNews();
+    updateCalendars();
+    setInterval(() => updateCalendars(), 10 * 60_000);
     setInterval(updateBatteries, 60_000);
     setInterval(() => updateNews(), 15 * 60_000);
     setInterval(updateWeather, 15 * 60_000);
     setInterval(updateHealth, 2000);
     setInterval(() => updateLive(), 3000);
     // Pip says good evening too.
-    setInterval(() => tell("state", share()), 10 * 60_000);
+    setInterval(() => {
+      const e = calendar.next(events, Date.now());
+      if ((e && e.start - Date.now() < 95 * L.MIN) || new Date().getMinutes() % 10 === 0) tell("state", share());
+    }, 60_000);
     wallpaper.watch(updateWalls);
     desktop.watch(() => [...open].filter(([id, win]) => !win.isDestroyed() && !widget(id)?.pinned).map(([, win]) => win));
     for (const e of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(e, screensChanged);
-    powerMonitor.on("resume", () => (ring(), updateWeather(true), updateNews(true)));
+    powerMonitor.on("resume", () => (ring(), updateWeather(true), updateNews(true), updateCalendars()));
   });
 }

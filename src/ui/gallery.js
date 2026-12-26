@@ -36,6 +36,7 @@ const ADD = [
   ["clock", "flip", "Flip clock", "Leaves that fall over", "#aeb6c9,#5d657a", flip],
   ["weather", null, "Weather", "Now, hours and days", "#2f7df0,#8fd0ff", sky("partly")],
   ["todo", null, "To-do", "A list with reminders", "#ffb340,#ff7a1a", `<svg viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 3 3 5-6M6 27l3 3 5-6M20 12h14M20 28h14"/></svg>`],
+  ["calendar", null, "Calendar", "Your day from Google", "#ffffff,#dfe5f1", `<svg viewBox="0 0 40 40"><rect x="5" y="6" width="30" height="29" rx="6" fill="#fff" stroke="#c9d1e0" stroke-width="1.5"/><path d="M5 14v-2a6 6 0 0 1 6-6h18a6 6 0 0 1 6 6v2Z" fill="#ff5b52"/><text x="20" y="30.5" text-anchor="middle" font-family="Inter" font-weight="650" font-size="14.5" fill="#14161d">26</text></svg>`],
   ["buddy", null, "Pip", "Helps you sort it all", "#d9ceff,#9a86ee", pip("happy")],
   ["news", null, "News", "Headlines you choose", "#f45b69,#b3264a", `<svg viewBox="0 0 40 40"><rect x="5" y="6" width="30" height="28" rx="5" fill="#fff"/><rect x="9.5" y="11" width="12" height="9" rx="2" fill="#f45b69"/><path d="M25 12.500h6M25 18h6M10 24.500h21M10 29h14" stroke="#33384a" stroke-width="2.4" stroke-linecap="round"/></svg>`],
   ["computer", "devices", "Batteries", "Mouse, keyboard, headset", "#c9f2d9,#5cc98d", `<svg viewBox="0 0 40 40"><rect x="4" y="12" width="28" height="16" rx="5" fill="none" stroke="#123b28" stroke-width="2.6"/><path d="M35.5 17.500v5" stroke="#123b28" stroke-width="3" stroke-linecap="round"/><rect x="7.5" y="15.5" width="16" height="9" rx="2.5" fill="#123b28"/></svg>`],
@@ -71,11 +72,11 @@ redraw.push(() => {
     li.querySelector(".bin").setAttribute("aria-label", `Remove ${name}`);
     li.querySelector(".edit").onclick = () => editLook(w.id);
     li.querySelector(".bin").onclick = () => act("widget:remove", w.id);
-    if (w.type === "computer" || w.type === "news") {
-      const b = h(`<button class="go what">${w.type === "news" ? "Choose news" : "Choose what"}</button>`);
+    if (w.type === "computer" || w.type === "news" || w.type === "calendar") {
+      const b = h(`<button class="go what">${{ news: "Choose news", calendar: "Choose calendars" }[w.type] ?? "Choose what"}</button>`);
       b.setAttribute("aria-label", `Choose what ${name} shows`);
       li.querySelector(".edit").before(b);
-      if (w.type === "news") b.onclick = () => open("settings:news");
+      if (w.type !== "computer") b.onclick = () => open(`settings:${w.type}`);
       else {
         b.setAttribute("aria-expanded", choosing === w.id);
         b.onclick = () => ((choosing = choosing === w.id ? null : w.id), use(state), document.querySelector(`#mine [data-id="${w.id}"] .what`)?.focus());
@@ -210,7 +211,7 @@ function pick(key, label, options, note = "") {
   const el = row(`<span>${label}</span><div class="pick" role="group" aria-label="${label}">${Object.entries(options).map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>${note && `<small>${note}</small>`}`);
   for (const b of el.querySelectorAll("button")) {
     b.onclick = () => act("settings", { [key]: b.dataset.v });
-    redraw.push(() => b.setAttribute("aria-pressed", state.settings[key] === b.dataset.v));
+    redraw.push(() => b.setAttribute("aria-pressed", String(state.settings[key]) === b.dataset.v));
   }
 }
 function toggle(id, label, get, set, note = "") {
@@ -234,6 +235,47 @@ toggle("notify", "Desktop notifications", () => state.settings.notify, (notify) 
 }
 toggle("sound", "Play a sound", () => state.settings.sound, (sound) => act("settings", { sound }));
 toggle("lowBattery", "Tell me when a battery runs low", () => state.settings.lowBattery, (lowBattery) => act("settings", { lowBattery }), "Once, at 15%, for wireless devices. It needs a Batteries or Computer widget.");
+title("Calendar").id = "calendar";
+{
+  const el = fields.appendChild(h(`<div class="field calendars"><ul></ul><form><input type="password" aria-label="Secret address in iCal format" placeholder="Paste the secret address in iCal format" autocomplete="off" spellcheck="false"><button class="go">Add</button></form><small role="status"></small>
+<details><summary>Where to find it in Google Calendar</summary><ol><li>Open <a href="https://calendar.google.com/calendar/u/0/r/settings" target="_blank">Google Calendar's settings</a> on a computer</li><li>On the left, under <b>Settings for my calendars</b>, choose a calendar</li><li>Scroll to <b>Integrate calendar</b> and copy the <b>Secret address in iCal format</b></li></ol><p>Anyone with this address can read that calendar, so treat it like a password. Panes keeps it encrypted on this computer. If it gets out, reset it on the same page. Work and school accounts may not show it. Addresses from Outlook and iCloud work too.</p></details></div>`));
+  const list = el.querySelector("ul"), input = el.querySelector("input"), note = el.querySelector("small");
+  let last = null;
+  redraw.push(() => {
+    const key = JSON.stringify(state.calendars);
+    if (key === last) return;
+    last = key;
+    list.replaceChildren(...state.calendars.map((c) => {
+      const li = h(`<li><input type="color"><b></b><button class="go bin" type="button">Remove</button></li>`);
+      setText(li.querySelector("b"), c.name);
+      const pick = li.querySelector("input");
+      pick.value = c.colour;
+      pick.setAttribute("aria-label", `Colour of ${c.name}`);
+      pick.onchange = () => act("calendar:colour", { id: c.id, colour: pick.value });
+      li.querySelector("button").setAttribute("aria-label", `Remove ${c.name}`);
+      li.querySelector("button").onclick = () => act("calendar:remove", c.id);
+      return li;
+    }));
+  });
+  const WHY = {
+    link: "That is not a calendar address. It starts with https:// and ends with basic.ics.",
+    page: "That is the page, not the secret address. Follow the steps below to find it.",
+    calendar: "That address did not give a calendar. Copy the Secret address in iCal format again.",
+    refused: "Google refused that address. Use the secret one, because the public one only works for public calendars.",
+    reach: "The calendar could not be reached. Check your internet connection, then try again.",
+    keep: "Windows could not encrypt the address, so it was not kept. Restart the computer, then try again.",
+    many: "Ten calendars is the most Panes can show.",
+  };
+  el.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return;
+    setText(note, "Trying it");
+    const got = await act("calendar:add", input.value).catch(() => ({ problem: "reach" }));
+    setText(note, got.name ? `Added ${got.name}.` : WHY[got.problem]);
+    if (got.name) input.value = "";
+  };
+}
+pick("eventLead", "Remind me before an event", { 0: "Off", 5: "5 min", 10: "10 min", 15: "15 min", 30: "30 min", 60: "1 hour" });
 title("News").id = "news";
 {
   const el = fields.appendChild(h(`<div class="field news"><div class="chips" role="group" aria-label="News from"></div><form><input type="text" aria-label="Address of another news feed" placeholder="Add a feed, such as example.com/rss" autocomplete="off"><button class="go">Add</button></form><small role="status"></small></div>`));
@@ -335,7 +377,7 @@ const open = (part) => {
   if (part?.startsWith("look:")) return editLook(part.slice(5));
   const [page, spot] = (part ?? "").split(":");
   go(PAGES[page] ? page : "widgets");
-  if (spot === "news") $("news").scrollIntoView();
+  if (spot === "news" || spot === "calendar") $(spot).scrollIntoView();
 };
 const use = (s) => {
   state = s;
