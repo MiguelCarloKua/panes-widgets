@@ -37,6 +37,7 @@ jobs:
         run: node tests/check-windows.mjs
         timeout-minutes: 6
       - name: Build a newer one, only for the next check
+        shell: bash
         run: npm run windows -- -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
       - name: Update from inside the app
         run: node tests/check-update.mjs
