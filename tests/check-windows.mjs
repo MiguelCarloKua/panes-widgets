@@ -94,7 +94,8 @@ $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
   await wait(1200);
   picture("pinned");
   for (const run of widgets) await run("panes.act('widget:pin')");
-  picture("desktop", "(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 2");
+  picture("desktop", "(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 3");
+  picture("covered", "Start-Process notepad; Start-Sleep 5");
   await wait(500);
   const saved = JSON.parse(readFileSync(join(data, "panes.json"), "utf8"));
   need("work is saved", saved.todos.length === 2 && saved.widgets.length === 5 && !!saved.pomodoro.endsAt);

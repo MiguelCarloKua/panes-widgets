@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, Notification, Tray, globalShortcut, ipcMain, n
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const desktop = require("./desktop.cjs");
 const L = require("./logic.cjs");
 const store = require("./store.cjs");
 const wallpaper = require("./wallpaper.cjs");
@@ -76,7 +77,10 @@ function show(w) {
   open.set(w.id, win);
   if (w.pinned) win.setAlwaysOnTop(true, "floating");
   guard(win);
-  win.once("ready-to-show", () => win.showInactive());
+  win.once("ready-to-show", () => {
+    win.showInactive();
+    if (!w.pinned) desktop.sink(win);
+  });
   win.on("move", () => sendPlace(win));
   win.on("resize", () => sendPlace(win));
   let settle;
@@ -124,6 +128,7 @@ function remove(id, close = true) {
 function pin(id, on) {
   changeWidget(id, { pinned: on });
   open.get(id)?.setAlwaysOnTop(on, "floating");
+  // Letting go of the pin leaves it where it is until another window is used.
 }
 function resizeTo(id, name) {
   const win = open.get(id);
@@ -370,6 +375,7 @@ else {
     updateWeather();
     setInterval(updateWeather, 15 * 60_000);
     wallpaper.watch(updateWalls);
+    desktop.watch(() => [...open].filter(([id, win]) => !win.isDestroyed() && !widget(id)?.pinned).map(([, win]) => win));
     for (const e of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(e, screensChanged);
     powerMonitor.on("resume", () => (ring(), updateWeather(true)));
   });

@@ -36,5 +36,5 @@ GitHub builds and checks the installer on Windows after each change. Download it
 
 - Everything you write stays in one file on your computer. Only the chosen city is sent, to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use
 - Moving wallpapers from other apps cannot be read, so the glass shows the ordinary Windows wallpaper instead
-- The Show desktop button hides widgets along with everything else. Ctrl + Alt + W brings them back
+- Widgets that are not pinned stay behind your windows, and are there when you show the desktop
 - Inter is used under the SIL Open Font License
