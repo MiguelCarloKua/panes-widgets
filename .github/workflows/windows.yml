@@ -1,0 +1,54 @@
+# Builds the Windows installer on a real Windows computer, installs it and checks the widgets.
+# Download the installer from the finished run. Publishing a release named v… also attaches it there.
+name: Windows app
+
+on:
+  push:
+    branches: [main, master]
+    paths-ignore: ["**.md"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-fund --no-audit
+      - run: npm test
+      - run: npm run windows
+      - name: Install it and check the widgets
+        run: node tests/check-windows.mjs
+        timeout-minutes: 6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: Panes-Setup
+          path: dist/Panes-Setup-*.exe
+          retention-days: 30
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - run: |
+          gh run download "$RUN" --repo "$REPO" --name Panes-Setup --dir out
+          gh release upload "$TAG" out/*.exe --repo "$REPO" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          TAG: ${{ github.event.release.tag_name }}

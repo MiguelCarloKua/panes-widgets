@@ -1,0 +1,61 @@
+// Everything the person has set or written, in one file on this computer.
+const fs = require("node:fs");
+const path = require("node:path");
+const { pomodoro } = require("./logic.cjs");
+
+const START = () => ({
+  widgets: [],
+  todos: [],
+  pomodoro: pomodoro.fresh(),
+  settings: { look: "auto", glass: "clear", units: "c", hours: "auto", sound: true, startup: false, snap: true, city: null },
+});
+
+function open(folder) {
+  const file = path.join(folder, "panes.json");
+  let data = START();
+  const read = (f) => {
+    const got = JSON.parse(fs.readFileSync(f, "utf8"));
+    if (!got || !Array.isArray(got.widgets) || !Array.isArray(got.todos)) throw new Error("shape");
+    return { ...START(), ...got, settings: { ...START().settings, ...got.settings }, pomodoro: { ...START().pomodoro, ...got.pomodoro } };
+  };
+  let isNew = false;
+  try {
+    data = read(file);
+  } catch {
+    try {
+      // The last good copy, for when the computer went off in the middle of saving.
+      data = read(`${file}.old`);
+    } catch {
+      isNew = !fs.existsSync(file);
+      // Never throw away a file that could not be read. The person may want what is in it.
+      if (!isNew) fs.copyFileSync(file, `${file}.unreadable`);
+    }
+  }
+  let due = null;
+  const write = () => {
+    clearTimeout(due);
+    due = null;
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(`${file}.new`, JSON.stringify(data));
+    if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.old`);
+    fs.renameSync(`${file}.new`, file);
+  };
+  return {
+    isNew,
+    get data() {
+      return data;
+    },
+    set(change) {
+      data = { ...data, ...change };
+      due ??= setTimeout(() => {
+        try {
+          write();
+        } catch (e) {
+          console.error("[save]", e.message);
+        }
+      }, 300);
+    },
+    flush: () => due && write(),
+  };
+}
+module.exports = { open };

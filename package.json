@@ -1,0 +1,44 @@
+{
+  "name": "panes-widgets",
+  "productName": "Panes",
+  "version": "0.1.0",
+  "description": "Glass widgets for the Windows desktop",
+  "author": "Miguel Kua",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"tests/*.test.cjs\"",
+    "windows": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.miguelkua.panes",
+    "productName": "Panes",
+    "files": [
+      "src/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "src/ui/icon.png",
+      "target": "nsis",
+      "artifactName": "Panes-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": true
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "publish": null
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
