@@ -1,11 +1,12 @@
 import { glass } from "./glass.js";
 import { h, ICON, sky, ring, fill, short, setText } from "./draw.js";
+import { pip } from "./pip.js";
 
 const { panes } = window;
 const view = document.getElementById("view");
 const panel = document.getElementById("panel");
 const act = (name, data) => panes.act(name, data).catch((e) => console.error(e));
-let state, weather, me, shown;
+let state, weather, health, me, shown;
 
 const hour12 = () => (state.settings.hours === "auto" ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 : state.settings.hours === "12");
 const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: hour12() });
@@ -17,19 +18,42 @@ const KINDS = {
     let el, face;
     const build = () => {
       face = me.face;
-      if (face === "digital") el = h(`<div class="fit digital"><p class="day"></p><p class="big" role="timer"></p></div>`);
+      if (face === "flip") el = h(`<div class="fit flip" role="timer">${["hr", "mn"].map((c) => `<div class="leaf ${c}"><i class="up"><b></b></i><i class="low"><b></b></i><i class="fall up"><b></b></i><i class="fall low"><b></b></i>${c === "hr" ? "<small></small>" : ""}</div>`).join("")}</div>`);
+      else if (face === "digital") el = h(`<div class="fit digital"><p class="day"></p><p class="big" role="timer"></p></div>`);
       else {
-        const marks = [...Array(60)].map((_, i) => `<path class="${i % 5 ? "minor" : "major"}" d="M50 3v${i % 5 ? 3 : 5}" transform="rotate(${i * 6} 50 50)"/>`).join("");
-        const numbers = [...Array(12)].map((_, i) => `<text x="${50 + 34 * Math.sin(((i + 1) * Math.PI) / 6)}" y="${50 - 34 * Math.cos(((i + 1) * Math.PI) / 6)}">${i + 1}</text>`).join("");
-        el = h(`<div class="fit clock"><svg class="face" viewBox="0 0 100 100" role="img">${marks}${numbers}<path class="hand hr" stroke-width="4.6" d="M50 50V29"/><path class="hand mn" stroke-width="3.2" d="M50 50V14"/><path class="sec" d="M50 60V10"/><circle class="cap" cx="50" cy="50" r="2.8"/></svg><p class="date"><b></b><span></span></p></div>`);
+        const marks = [...Array(60)].map((_, i) => `<path class="${i % 5 ? "minor" : "major"}" d="M50 2v${i % 5 ? 2.2 : 5}" transform="rotate(${i * 6} 50 50)"/>`).join("");
+        const numbers = [...Array(12)].map((_, i) => `<text x="${50 + 35.5 * Math.sin(((i + 1) * Math.PI) / 6)}" y="${50 - 35.5 * Math.cos(((i + 1) * Math.PI) / 6)}">${i + 1}</text>`).join("");
+        el = h(`<div class="fit clock"><svg class="face" viewBox="0 0 100 100" role="img">${marks}${numbers}<g class="hand hr"><path d="M50 50V42" stroke-width="1.5"/><path d="M50 41V27" stroke-width="4.2"/></g><g class="hand mn"><path d="M50 50V42" stroke-width="1.5"/><path d="M50 41V11" stroke-width="3.4"/></g><circle class="hub" cx="50" cy="50" r="2.6"/><path class="sec" d="M50 60V7"/><circle class="cap" cx="50" cy="50" r="1.7"/></svg><p class="date"><b></b><span></span></p></div>`);
       }
       view.replaceChildren(el);
     };
     const words = (o) => new Date().toLocaleDateString(undefined, o);
+    const turnLeaf = (leaf, text) => {
+      const was = leaf.dataset.t;
+      if (was === text) return;
+      leaf.dataset.t = text;
+      const [up, low, fallUp, fallLow] = leaf.querySelectorAll("b");
+      // The new number waits behind the top half and arrives on the back of the falling one.
+      up.textContent = fallLow.textContent = text;
+      low.textContent = fallUp.textContent = was ?? text;
+      const settle = () => (low.textContent = text);
+      if (!was || matchMedia("(prefers-reduced-motion: reduce)").matches) return settle();
+      leaf.classList.remove("go");
+      void leaf.offsetWidth;
+      leaf.classList.add("go");
+      setTimeout(() => leaf.dataset.t === text && (settle(), leaf.classList.remove("go")), 640);
+    };
     return {
       draw: () => face !== me.face && build(),
       tick() {
         const d = new Date();
+        if (face === "flip") {
+          turnLeaf(el.querySelector(".hr"), hour12() ? String(d.getHours() % 12 || 12) : String(d.getHours()).padStart(2, "0"));
+          turnLeaf(el.querySelector(".mn"), String(d.getMinutes()).padStart(2, "0"));
+          setText(el.querySelector("small"), hour12() ? (d.getHours() < 12 ? "AM" : "PM") : "");
+          el.setAttribute("aria-label", clock(d));
+          return;
+        }
         if (face === "digital") {
           const hour = hour12() ? d.getHours() % 12 || 12 : String(d.getHours()).padStart(2, "0");
           const time = `${hour}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -60,11 +84,12 @@ const KINDS = {
       el.querySelector("button")?.addEventListener("click", job);
       view.replaceChildren(el);
       panel.style.removeProperty("--sheen");
+      pane.dark(false);
     };
-    const SHEEN = { clear: "80 160 255", partly: "90 150 235", cloudy: "120 136 165", fog: "140 150 170", drizzle: "80 110 160", rain: "50 80 140", snow: "150 185 225", storm: "60 60 110" };
+    const SHEEN = { clear: ["28 104 214", "104 186 246"], partly: ["44 104 190", "128 180 226"], cloudy: ["74 90 116", "128 144 170"], fog: ["92 102 120", "150 158 172"], drizzle: ["52 78 118", "102 132 172"], rain: ["34 54 92", "78 108 152"], snow: ["78 112 158", "150 178 212"], storm: ["30 30 58", "82 78 124"], night: ["12 18 48", "48 58 112"] };
     return {
       draw() {
-        if (!state.settings.city) return message(sky("partly"), "Where are you?", "Choose a city", () => act("gallery:open"));
+        if (!state.settings.city) return message(sky("partly"), "Where are you?", "Choose a city", () => act("gallery:open", "settings"));
         if (weather?.problem) return message(sky("cloudy"), "The forecast could not be loaded. It tries again every 15 minutes.");
         if (!weather) return message(sky("cloudy"), "Loading the forecast");
         const { now, hours, days } = weather;
@@ -77,13 +102,15 @@ const KINDS = {
         const low = Math.min(...days.map((d) => d.low)), high = Math.max(...days.map((d) => d.high)), part = (v) => (100 * v) / (high - low || 1);
         el.querySelector(".days").innerHTML = days.slice(0, 6).map((d, i) => `<div>${i ? new Date(`${d.date}T12:00`).toLocaleDateString(undefined, { weekday: "short" }) : "Today"}${sky(d.sky)}<span>${degrees(d.low)}</span><i style="--a:${part(d.low - low)}%;--b:${part(high - d.high)}%"></i>${degrees(d.high)}</div>`).join("");
         view.replaceChildren(el);
-        panel.style.setProperty("--sheen", `linear-gradient(170deg, rgb(${now.day ? SHEEN[now.sky] : "24 32 72"} / .42), transparent 85%)`);
+        const [above, below] = SHEEN[now.day ? now.sky : "night"];
+        panel.style.setProperty("--sheen", `linear-gradient(175deg, rgb(${above} / .86), rgb(${below} / .74))`);
+        pane.dark(true);
       },
     };
   },
 
   todo() {
-    const el = h(`<div class="fit todo"><header><b></b><span>To do</span></header><button class="plus" aria-label="Add a to-do">${ICON.cross}</button><ul></ul><form class="new"><input aria-label="New to-do" placeholder="Add a to-do" maxlength="300"><button class="drop clear" type="button" hidden>Clear done</button></form></div>`);
+    const el = h(`<div class="fit todo"><header><span>To do</span><b></b></header><button class="plus" aria-label="Add a to-do">${ICON.cross}</button><ul></ul><form class="new"><input aria-label="New to-do" placeholder="Call Ana tomorrow 3pm" maxlength="300"><button class="drop clear" type="button" hidden>Clear done</button></form><div class="sheet" role="dialog" aria-label="Reminder" hidden></div></div>`);
     view.replaceChildren(el);
     const list = el.querySelector("ul"), input = el.querySelector("input"), clear = el.querySelector(".clear");
     el.querySelector("form").addEventListener("submit", (e) => {
@@ -99,6 +126,30 @@ const KINDS = {
     input.addEventListener("keydown", (e) => e.key === "Escape" && adding(false));
     input.addEventListener("blur", () => !input.value.trim() && setTimeout(() => !el.contains(document.activeElement) && adding(false), 150));
     clear.addEventListener("click", () => act("todo:clear"));
+    const sheet = el.querySelector(".sheet");
+    const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    /** Covers the list while a reminder is chosen. */
+    const remind = (t) => {
+      const on = (days, hour) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + days, hour).getTime();
+      const quick = [["In 1 hour", Date.now() + 3_600_000], ...(new Date().getHours() < 18 ? [["This evening", on(0, 19)]] : []), ["Tomorrow, 9:00", on(1, 9)]];
+      sheet.innerHTML = `<h2></h2><div class="quick">${quick.map(([n, at]) => `<button class="drop" data-at="${at}">${n}</button>`).join("")}</div><input type="datetime-local" aria-label="Day and time"><select aria-label="Repeat"><option value="">Once</option>${Object.entries(state.every).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select><div class="row"><button class="drop close">${t.at ? "Remove" : "Cancel"}</button><button class="drop main save">Remind me</button></div>`;
+      sheet.querySelector("h2").textContent = t.text;
+      const when = sheet.querySelector("input"), every = sheet.querySelector("select");
+      when.value = local(t.at ?? Math.ceil((Date.now() + 1_800_000) / 1_800_000) * 1_800_000);
+      every.value = t.every ?? "";
+      const done = (at) => (act("todo:remind", { id: t.id, at, every: every.value || null }), (sheet.hidden = true));
+      for (const b of sheet.querySelectorAll("[data-at]")) b.onclick = () => done(Number(b.dataset.at));
+      sheet.querySelector(".save").onclick = () => when.value && done(new Date(when.value).getTime());
+      sheet.querySelector(".close").onclick = () => (t.at ? done(null) : (sheet.hidden = true));
+      sheet.onkeydown = (e) => e.key === "Escape" && (sheet.hidden = true);
+      sheet.hidden = false;
+      sheet.querySelector(".quick button").focus();
+    };
+    const whenText = (t) => {
+      const d = new Date(t.at), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+      const day = days === 0 ? "" : days === 1 ? "Tomorrow " : days < 7 ? `${d.toLocaleDateString(undefined, { weekday: "short" })} ` : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} `;
+      return `${day}${clock(t.at)}${t.every ? `, ${state.every[t.every].toLowerCase()}` : ""}`;
+    };
     let editing = null, waiting = false, dragged = null;
     const edit = (li, what) => {
       editing = li.dataset.id;
@@ -124,12 +175,17 @@ const KINDS = {
       };
     };
     const one = (t) => {
-      const li = h(`<li><button class="tick" role="checkbox">${ICON.tick}</button><span class="what" tabindex="0"></span><button class="gone">${ICON.cross}</button></li>`);
+      const li = h(`<li><button class="tick" role="checkbox">${ICON.tick}</button><div><span class="what" tabindex="0"></span>${t.at ? `<button class="when">${ICON.bell}<span></span></button>` : ""}</div><button class="bell">${ICON.bell}</button><button class="gone">${ICON.cross}</button></li>`);
       const what = li.querySelector(".what"), tick = li.querySelector(".tick");
       li.dataset.id = t.id;
       li.draggable = !t.done;
       li.toggleAttribute("data-done", !!t.done);
       what.textContent = t.text;
+      if (t.at) setText(li.querySelector(".when span"), whenText(t));
+      for (const b of li.querySelectorAll(".bell, .when")) {
+        b.setAttribute("aria-label", `Reminder for ${t.text}`);
+        b.onclick = () => remind(t);
+      }
       tick.setAttribute("aria-checked", !!t.done);
       tick.setAttribute("aria-label", t.text);
       li.querySelector(".gone").setAttribute("aria-label", `Delete ${t.text}`);
@@ -141,7 +197,7 @@ const KINDS = {
         if (e.key === "Delete") act("todo:remove", t.id);
         if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
           e.preventDefault();
-          const open = state.todos.filter((x) => !x.done), i = open.findIndex((x) => x.id === t.id);
+          const open = state.shown.filter((x) => !x.done), i = open.findIndex((x) => x.id === t.id);
           const before = e.key === "ArrowUp" ? open[i - 1] : open[i + 2];
           if (i >= 0 && (e.key === "ArrowDown" || before)) act("todo:move", { id: t.id, before: before?.id ?? state.todos.find((x) => x.done)?.id ?? null });
         }
@@ -160,9 +216,13 @@ const KINDS = {
       const left = state.todos.filter((t) => !t.done).length;
       setText(el.querySelector("header b"), String(left));
       const focus = document.activeElement?.closest?.("li")?.dataset.id, part = document.activeElement?.className;
-      // Done ones sink to the bottom, the latest first.
-      const sorted = [...state.todos.filter((t) => !t.done), ...state.todos.filter((t) => t.done).sort((a, b) => b.done - a.done)];
-      list.replaceChildren(...(sorted.length ? sorted.map(one) : [h(`<p class="empty">Nothing to do. Type below to add something.</p>`)]));
+      const later = state.todos.filter((t) => !t.done && t.when === "later").length;
+      const parts = [];
+      for (const t of state.shown) {
+        if (later && !t.done && t.when === "later" && !parts.some((p) => p.className === "part")) parts.push(h(`<p class="part">Later</p>`));
+        parts.push(one(t));
+      }
+      list.replaceChildren(...(parts.length ? parts : [h(`<div class="empty">${ICON.done}<b>All clear</b><span>Add something below. A time in the text becomes a reminder.</span></div>`)]));
       if (focus) [...list.children].find((l) => l.dataset.id === focus)?.querySelector(`.${part}`)?.focus();
       clear.hidden = left === state.todos.length;
     }
@@ -229,30 +289,133 @@ const KINDS = {
       },
     };
   },
+
+  buddy() {
+    const el = h(`<div class="fit buddy"><div class="who"></div><div class="talk"><p class="say" aria-live="polite"></p><p class="note"></p><div class="row"></div></div><form class="new"><input aria-label="Tell Pip" placeholder="Milk, call mum at 5, pay rent" maxlength="600"><button class="drop round tidy" type="button" title="Tidy the widgets" aria-label="Tidy the widgets">${ICON.tidy}</button></form></div>`);
+    view.replaceChildren(el);
+    const input = el.querySelector("input"), who = el.querySelector(".who");
+    let mood, cheer = 0;
+    const face = (m) => m !== mood && ((mood = m), (who.innerHTML = pip(m)));
+    el.querySelector("form").onsubmit = (e) => {
+      e.preventDefault();
+      if (input.value.trim()) act("buddy:tell", input.value);
+      input.value = "";
+    };
+    const joy = () => {
+      cheer = Date.now() + 2200;
+      face("cheer");
+    };
+    el.querySelector(".tidy").onclick = () => (joy(), act("tidy"));
+    who.onclick = joy;
+    // The eyes follow the mouse.
+    document.addEventListener("pointermove", (e) => {
+      const b = who.getBoundingClientRect(), x = e.clientX - b.x - b.width / 2, y = e.clientY - b.y - b.height / 2, far = Math.max(60, Math.hypot(x, y));
+      who.style.setProperty("--x", `${(4 * x) / far}px`);
+      who.style.setProperty("--y", `${(3 * y) / far}px`);
+    });
+    document.documentElement.addEventListener("pointerleave", () => (who.style.removeProperty("--x"), who.style.removeProperty("--y")));
+    let finished = null;
+    return {
+      draw() {
+        const p = state.pip, count = state.todos.filter((t) => t.done).length;
+        if (finished !== null && count > finished) joy();
+        finished = count;
+        if (Date.now() > cheer) face(p.mood);
+        setText(el.querySelector(".say"), p.say);
+        setText(el.querySelector(".note"), p.note ?? "");
+        el.querySelector(".row").replaceChildren(...p.buttons.map(([name, what, data], i) => {
+          const b = h(`<button class="drop ${i ? "" : "main"}"></button>`);
+          b.textContent = name;
+          b.onclick = () => act(what, data);
+          return b;
+        }));
+      },
+      tick: () => Date.now() > cheer && face(state.pip.mood),
+    };
+  },
+
+  computer() {
+    const el = h(`<div class="fit computer"><div class="dials"></div><div class="lines"></div><p class="hint" hidden></p></div>`);
+    view.replaceChildren(el);
+    const past = {};
+    const size = (n) => (n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1000)} KB`);
+    const dials = el.querySelector(".dials"), lines = el.querySelector(".lines"), hint = el.querySelector(".hint");
+    let made = "";
+    return {
+      draw() {
+        const x = health;
+        if (!x) return;
+        const all = [["CPU", x.cpu, x.cpuTemp], x.gpu !== null || x.gpuTemp !== null ? ["GPU", x.gpu, x.gpuTemp] : null, ["Memory", (100 * x.used) / x.memory, null, `${size(x.used)}`], x.disk && ["Disk", 100 - (100 * x.disk.free) / x.disk.total, null, `${size(x.disk.free)} free`]].filter(Boolean);
+        const key = all.map((a) => a[0]).join();
+        if (key !== made) {
+          made = key;
+          dials.innerHTML = all.map(([n]) => `<div class="dial" data-n="${n}"><div class="ring">${ring}<div class="in"><b></b></div></div><p><b>${n}</b><span></span></p><svg class="past" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="top"/></svg></div>`).join("");
+        }
+        for (const [n, v, temp, more] of all) {
+          const d = dials.querySelector(`[data-n="${n}"]`);
+          fill(d, (v ?? 0) / 100);
+          setText(d.querySelector(".in b"), v === null ? "?" : String(Math.round(v)));
+          setText(d.querySelector("p span"), temp !== null ? degrees(temp) : (more ?? ""));
+          d.dataset.level = v > (n === "Disk" ? 95 : 92) || temp > 90 ? "high" : v > (n === "Disk" ? 88 : 78) || temp > 80 ? "warm" : "";
+          const line = (past[n] ??= []);
+          line.push(v ?? 0);
+          if (line.length > 60) line.shift();
+          const at = line.map((y, i) => `${((i + 60 - line.length) * 100) / 59} ${(23 - y * 0.22).toFixed(1)}`);
+          d.querySelector(".top").setAttribute("d", `M${at.join("L")}`);
+          d.querySelector(".area").setAttribute("d", `M${at.join("L")}L100 24L${at[0].split(" ")[0]} 24Z`);
+        }
+        const rows = [x.down !== null && ["Network", `${size(x.down)}/s down, ${size(x.up)}/s up`], x.battery && ["Battery", `${x.battery.percent}%${x.battery.charging ? ", plugged in" : ""}`], Number.isFinite(x.zone) && x.cpuTemp === null && ["Main board", degrees(x.zone)]].filter(Boolean);
+        lines.innerHTML = rows.map(() => "<p><span></span><b></b></p>").join("");
+        rows.forEach(([a, b], i) => (setText(lines.children[i].firstChild, a), setText(lines.children[i].lastChild, b)));
+        hint.hidden = x.cpuTemp !== null;
+        setText(hint, "For the CPU temperature, keep Core Temp or LibreHardwareMonitor open.");
+      },
+    };
+  },
 };
 
 // ---------- the panel itself
 const pane = glass(panel);
-const pin = document.getElementById("pin");
-const grip = document.getElementById("grip");
+const pin = document.getElementById("pin"), away = document.getElementById("away");
 pin.onclick = () => act("widget:pin");
+away.onclick = () => act("widget:remove");
 panel.addEventListener("contextmenu", (e) => (e.preventDefault(), act("widget:menu")));
-grip.ondblclick = () => act("widget:cycle");
-grip.onpointerdown = (e) => {
-  if (e.button) return;
-  grip.setPointerCapture(e.pointerId);
-  act("size:start");
+
+panel.addEventListener("pointerdown", (e) => {
+  if (e.button || e.target.closest("button, input, select, li, .sheet, .who")) return;
+  // A click is not a move, so it starts after a few pixels.
+  const { screenX: x, screenY: y } = e;
+  const wait = (m) => {
+    if (Math.hypot(m.screenX - x, m.screenY - y) < 4) return;
+    stop();
+    follow(e, panel, () => {}, () => act("move:step"), () => act("move:end"));
+  };
+  const stop = () => (removeEventListener("pointermove", wait), removeEventListener("pointerup", stop));
+  act("move:start");
+  addEventListener("pointermove", wait);
+  addEventListener("pointerup", stop);
+});
+
+/** Follows the mouse until the button is let go, asking for one step for each frame. */
+function follow(e, el, start, step, end) {
+  el.setPointerCapture(e.pointerId);
+  start();
   let asked = false;
-  grip.onpointermove = () => {
+  el.onpointermove = () => {
     if (asked) return;
     asked = true;
-    requestAnimationFrame(() => ((asked = false), act("size:move")));
+    requestAnimationFrame(() => ((asked = false), el.onpointermove && step()));
   };
-  grip.onpointerup = grip.onpointercancel = () => {
-    grip.onpointermove = grip.onpointerup = grip.onpointercancel = null;
-    act("size:end");
+  el.onpointerup = el.onpointercancel = el.onlostpointercapture = () => {
+    el.onpointermove = el.onpointerup = el.onpointercancel = el.onlostpointercapture = null;
+    end();
   };
-};
+}
+for (const side of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+  const edge = document.body.appendChild(h(`<div class="edge ${side}"></div>`));
+  edge.onpointerdown = (e) => !e.button && follow(e, edge, () => act("size:start", side), () => act("size:move"), () => act("size:end"));
+  edge.ondblclick = () => act("widget:cycle");
+}
 
 function chime() {
   // Only one panel plays it, however many are open.
@@ -279,7 +442,9 @@ function use(next) {
   shown ??= KINDS[me.type]();
   pin.setAttribute("aria-pressed", me.pinned);
   pin.title = me.pinned ? "Let other windows cover it" : "Keep on top of other windows";
-  pane.settings(state.settings);
+  pane.style(me.style ?? state.settings.style);
+  const kind = state.types[me.type].name;
+  away.setAttribute("aria-label", `Remove ${kind}`);
   shown.draw?.();
   shown.tick?.();
 }
@@ -287,9 +452,11 @@ panes.on("state", use);
 panes.on("place", pane.place);
 panes.on("wallpaper", pane.walls);
 panes.on("chime", chime);
+panes.on("health", (x) => ((health = x), me?.type === "computer" && shown.draw()));
 panes.on("weather", (w) => ((weather = w), me?.type === "weather" && shown.draw()));
 const first = await panes.start();
 weather = first.weather;
+health = first.health;
 pane.walls(first.walls);
 use(first.state);
 (function beat() {

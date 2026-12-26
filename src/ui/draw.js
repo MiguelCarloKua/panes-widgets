@@ -12,6 +12,9 @@ export const ICON = {
   reset: icon(`<path d="M4 4v4.5h4.5M4.6 8.5a6.3 6.3 0 1 1-.5 3.5" ${line}/>`),
   skip: icon('<path d="M3.5 4v12c0 .6.7 1 1.2.6l8.3-6c.4-.3.4-.9 0-1.2l-8.3-6C4.2 3 3.5 3.4 3.5 4Z" fill="currentColor"/><rect x="14" y="3.2" width="2.8" height="13.6" rx="1.2" fill="currentColor"/>'),
   tick: icon(`<path d="M4 10.5 8.2 15 16 5.5" ${line}/>`),
+  bell: icon(`<path d="M10 3a4.6 4.6 0 0 0-4.6 4.600c0 4-1.9 5.4-1.9 5.400h13s-1.9-1.4-1.9-5.400A4.6 4.6 0 0 0 10 3ZM8.3 16.200a2 2 0 0 0 3.4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`),
+  tidy: icon('<g fill="currentColor"><rect x="3" y="3" width="6" height="6" rx="1.8"/><rect x="11" y="3" width="6" height="6" rx="1.8"/><rect x="3" y="11" width="14" height="6" rx="1.8"/></g>'),
+  done: `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="var(--green)" opacity=".22"/><path d="m15 24.5 6.5 6.500L34 17.5" fill="none" stroke="var(--green)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   cross: icon(`<path d="M4 4l12 12M16 4 4 16" ${line}/>`),
 };
 const sun = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffcc33"/>${[...Array(8)].map((_, i) => `<path d="M${cx} ${cy - r - 2.6}v-3.2" stroke="#ffcc33" stroke-width="2.6" stroke-linecap="round" transform="rotate(${i * 45} ${cx} ${cy})"/>`).join("")}`;

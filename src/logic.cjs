@@ -6,10 +6,14 @@ const TYPES = {
   todo: { name: "To-do", size: "large", min: [180, 160] },
   timer: { name: "Timer", size: "small", min: [150, 150] },
   pomodoro: { name: "Pomodoro", size: "wide", min: [160, 160] },
+  buddy: { name: "Pip", size: "wide", min: [160, 160] },
+  computer: { name: "Computer", size: "small", min: [160, 160] },
 };
 const SIZES = { small: [170, 170], wide: [356, 170], tall: [170, 356], large: [356, 356] };
 /** Room around the glass for its shadow. The window is this much larger on each side. */
 const EDGE = 16;
+/** Space between widgets. Two small ones and the space are as wide as a wide one. */
+const GAP = 16;
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const MIN = 60_000;
@@ -55,7 +59,8 @@ const dayOf = (now) => {
 
 // ---------- to-dos
 const todos = {
-  add: (list, text, id) => (text.trim() ? [...list.filter((t) => !t.done), { id, text: text.trim().slice(0, 300), done: null }, ...list.filter((t) => t.done)].slice(0, 500) : list),
+  /** `more` can hold when ("today" or "later"), at (a moment to remind) and every. */
+  add: (list, text, id, more = {}) => (text.trim() ? [...list.filter((t) => !t.done), { id, text: text.trim().slice(0, 300), done: null, ...more }, ...list.filter((t) => t.done)].slice(0, 500) : list),
   toggle: (list, id, now) => list.map((t) => (t.id === id ? { ...t, done: t.done ? null : now } : t)),
   edit: (list, id, text) => (text.trim() ? list.map((t) => (t.id === id ? { ...t, text: text.trim().slice(0, 300) } : t)) : todos.remove(list, id)),
   remove: (list, id) => list.filter((t) => t.id !== id),
@@ -65,13 +70,142 @@ const todos = {
     if (!it || id === before) return list;
     const rest = list.filter((t) => t.id !== id);
     const at = before ? rest.findIndex((t) => t.id === before) : rest.length;
-    return at < 0 ? list : [...rest.slice(0, at), it, ...rest.slice(at)];
+    if (at < 0) return list;
+    // Dropped among those for later, it is for later too, and the other way round.
+    const by = before && rest[at];
+    return [...rest.slice(0, at), by && !by.done && !it.done ? { ...it, when: by.when } : it, ...rest.slice(at)];
   },
+  sort: (list, id, when) => list.map((t) => (t.id === id ? { ...t, when } : t)),
+  /** As they are shown: for today, not sorted yet, later, then done with the latest first. */
+  shown(list) {
+    const rank = { today: 0, later: 2 };
+    return [...list.filter((t) => !t.done).sort((a, b) => (rank[a.when] ?? 1) - (rank[b.when] ?? 1)), ...list.filter((t) => t.done).sort((a, b) => b.done - a.done)];
+  },
+  remind: (list, id, at, every = null) => list.map((t) => (t.id === id ? { ...t, at: at ?? null, every: at ? (EVERY[every] ? every : null) : null } : t)),
 };
+
+// ---------- reminders
+const HOUR = 60 * MIN;
+const EVERY = { hour: "Every hour", day: "Every day", weekday: "Every weekday", week: "Every week" };
+/** The next time after now. Clock times stay the same when daylight saving starts or ends. */
+function again(at, every, now) {
+  if (every === "hour") return at + Math.max(1, Math.ceil((now + 1 - at) / HOUR)) * HOUR;
+  const d = new Date(at);
+  do d.setDate(d.getDate() + (every === "week" ? 7 : 1));
+  while (d.getTime() <= now || (every === "weekday" && [0, 6].includes(d.getDay())));
+  return d.getTime();
+}
+/** Which to-dos ring now, and the list afterwards. */
+function due(list, now) {
+  const rings = list.filter((t) => t.at && t.at <= now && (!t.done || t.every));
+  const ids = new Set(rings.map((t) => t.id));
+  // One that repeats comes back as not done.
+  return { rings, list: rings.length ? list.map((t) => (ids.has(t.id) ? { ...t, at: t.every ? again(t.at, t.every, now) : null, done: t.every ? null : t.done } : t)) : list };
+}
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+/** Takes a time out of what someone typed: "Call Ana tomorrow at 3pm" is "Call Ana" and that moment. */
+function readTime(typed, now) {
+  let rest = ` ${typed} `, day = null, time = null, every = null, exact = null;
+  const take = (re, job) => {
+    const m = re.exec(rest);
+    if (!m || job(m) === false) return;
+    rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`;
+  };
+  const start = new Date(now);
+  const dayAt = (n) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + n);
+  const nextDay = (name) => dayAt((DAYS.findIndex((d) => d.startsWith(name.slice(0, 3).toLowerCase())) - start.getDay() + 7) % 7 || 7);
+  const names = "(sun|mon|tues|wednes|thurs|fri|satur)day";
+  take(/\s(?:every hour|hourly)(?=[\s,.!])/i, () => void (every = "hour"));
+  take(/\s(?:every ?day|daily)(?=[\s,.!])/i, () => void (every = "day"));
+  take(/\severy (?:weekday|workday)(?=[\s,.!])/i, () => void (every = "weekday"));
+  take(new RegExp(`\\severy ${names}(?=[\\s,.!])`, "i"), (m) => void ((every = "week"), (day = nextDay(m[1]))));
+  take(/\sin (?:an?|(\d{1,3})) ?(min(?:ute)?s?|h(?:ou)?rs?|days?|weeks?)(?=[\s,.!])/i, (m) => {
+    const n = Number(m[1] ?? 1), unit = m[2][0].toLowerCase();
+    if (unit === "m" || unit === "h") exact = now + n * (unit === "m" ? MIN : HOUR);
+    else day = dayAt(n * (unit === "w" ? 7 : 1));
+  });
+  take(/\s(?:tomorrow|tmr|tmrw)(?=[\s,.!])/i, () => void (day = dayAt(1)));
+  take(/\stonight(?=[\s,.!])/i, () => void ((day = dayAt(0)), (time = [20, 0])));
+  take(/\stoday(?=[\s,.!])/i, () => void (day = dayAt(0)));
+  if (!day) take(new RegExp(`\\s(?:on|next|this) ${names}(?=[\\s,.!])`, "i"), (m) => void (day = nextDay(m[1])));
+  let half = false;
+  const clock = (m) => {
+    let h = Number(m[1]);
+    const min = Number(m[2] || 0), part = m[3]?.[0]?.toLowerCase();
+    if (h > 23 || min > 59 || (part && (h > 12 || !h))) return false;
+    if (part) h = (h % 12) + (part === "p" ? 12 : 0);
+    // "at 3" is in the afternoon, "at 9" in the morning unless that has passed.
+    else if (h >= 1 && h <= 6 && m[1].length === 1) h += 12;
+    else half = h >= 7 && h <= 11;
+    time = [h, min];
+  };
+  take(/\s(?:at |@ ?)?(\d{1,2})(?::(\d\d))? ?([ap]\.?m\b\.?)(?=[\s,.!])/i, clock);
+  // "Look at 3 flats" is not a time.
+  take(/\s(?:at|@) ?(\d{1,2}):(\d\d)()(?=[\s,.!])/i, clock);
+  if (!time) take(/\s(?:at|@) ?(\d{1,2})()()(?=\s*$|[,.!]|\s(?:to|for|with|in|on)\s)/i, clock);
+  take(/\s(?:at )?noon(?=[\s,.!])/i, () => void (time = [12, 0]));
+  const text = rest.replace(/\s+/g, " ").replace(/^(?: ?(?:please )?remind me (?:to |about )?)/i, "").replace(/\s([,.!?])/g, "$1").trim().replace(/[,\s]+$/, "");
+  const said = text ? text[0].toUpperCase() + text.slice(1) : typed.trim();
+  let at = exact;
+  if (!at && (day || time || every)) {
+    if (every === "hour" && !time) at = now + HOUR;
+    else {
+      const base = day ?? dayAt(0);
+      const [h, min] = time ?? [9, 0];
+      const on = (n, hour) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n, hour, min).getTime();
+      at = on(0, h);
+      if (at <= now && half && !every) at = on(0, h + 12);
+      // "Today" with no time that is left is only a day to do it.
+      if (at <= now) at = day && !every ? null : on(1, h);
+      if (every === "weekday") while (at && [0, 6].includes(new Date(at).getDay())) at = again(at, "day", at);
+    }
+  }
+  return { text: said, at, every, today: !!at && dayOf(at) === dayOf(now) || (!!day && dayOf(day) === dayOf(now)) };
+}
+
+// ---------- Pip, who asks one small thing at a time
+/** What Pip says and which buttons are under it. `put` holds what was waved away for now. */
+function buddy(data, now, put = {}) {
+  const open = data.todos.filter((t) => !t.done);
+  const today = open.filter((t) => t.when === "today"), unsorted = open.filter((t) => !t.when);
+  const cut = (t) => (t.length > 60 ? `${t.slice(0, 58).trim()}…` : t);
+  const p = data.pomodoro, hour = new Date(now).getHours();
+  const twice = Object.entries(data.widgets.reduce((n, w) => ({ ...n, [w.type]: (n[w.type] ?? 0) + 1 }), {})).find(([, n]) => n > 2);
+  if (p.endsAt && p.mode === "focus") {
+    const t = data.todos.find((x) => x.id === p.task);
+    return { mood: "focus", say: t ? `Shh. We are on "${cut(t.text)}".` : "Shh. Focus time.", buttons: t && !t.done ? [["I finished it", "todo:toggle", t.id]] : [] };
+  }
+  if (p.endsAt) return { mood: "happy", say: "Break time. Stand up and stretch a little.", buttons: [] };
+  if (twice && !put.twice) return { mood: "think", say: `You have ${twice[1]} ${TYPES[twice[0]].name.toLowerCase()} widgets. Shall I keep just one?`, buttons: [["Keep one", "buddy:one", twice[0]], ["Keep all", "buddy:later", "twice"]] };
+  if (unsorted.length && !put.sort) return { mood: "think", say: `Is "${cut(unsorted[0].text)}" for today?`, note: unsorted.length > 1 ? `${unsorted.length} to sort` : "", buttons: [["Today", "buddy:sort", { id: unsorted[0].id, when: "today" }], ["Later", "buddy:sort", { id: unsorted[0].id, when: "later" }], ["Not needed", "todo:remove", unsorted[0].id]] };
+  const next = today.filter((t) => t.id !== put.next)[0] ?? today[0];
+  if (next) return { mood: "happy", say: `Next up: ${cut(next.text)}`, note: `${today.length} left today`, buttons: [["Focus on it", "buddy:focus", next.id], ["Done", "todo:toggle", next.id], ...(today.length > 1 ? [["Another", "buddy:next", next.id]] : [])] };
+  const later = open.find((t) => t.when === "later");
+  const finished = data.todos.filter((t) => t.done && dayOf(t.done) === dayOf(now)).length;
+  if (later && !put.later) return { mood: finished ? "cheer" : "happy", say: `${finished ? "All done for today!" : "Nothing for today yet."} Want to take on "${cut(later.text)}"?`, buttons: [["Yes, today", "buddy:sort", { id: later.id, when: "today" }], ["Not today", "buddy:later", "later"]] };
+  if (finished) return { mood: "cheer", say: `You finished ${finished} thing${finished === 1 ? "" : "s"} today. Nice work!`, buttons: [] };
+  return { mood: hour >= 23 || hour < 6 ? "sleep" : "happy", say: `${hour < 5 || hour >= 22 ? "It is late. Rest well" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}. Tell me what is on your mind and I will sort it.`, buttons: [] };
+}
+/** "Milk, call mum and pay rent" is three things when commas or lines split them. */
+const split = (text) => text.split(/[\n;,]+/).map((t) => t.replace(/^\s*(?:and |then |[-*•]\s*)/i, "").trim()).filter(Boolean).slice(0, 20);
+
+// ---------- looks
+const HEX = /^#[0-9a-f]{6}$/i;
+const STYLE = { surface: "liquid", ink: "auto", paint: null, accent: null };
+/** Keeps only what is a proper look. Used for what pages send and for what was saved. */
+function style(s) {
+  const p = s?.paint, one = (v, list, other) => (list.includes(v) ? v : other);
+  return {
+    surface: one(s?.surface, ["liquid", "frosted", "solid"], "liquid"),
+    ink: one(s?.ink, ["auto", "light", "dark"], "auto"),
+    paint: p && HEX.test(p.from) ? { from: p.from, to: HEX.test(p.to) ? p.to : null, angle: Number.isFinite(p.angle) ? clamp(Math.round(p.angle), 0, 360) : 160 } : null,
+    accent: HEX.test(s?.accent) ? s.accent : null,
+  };
+}
 
 // ---------- places on the screen. Everything here is the glass, without the room for its shadow.
 /** Pulls a panel to the edges of the screen and of nearby panels, keeping an even gap. */
-function snap(box, others, area, gap = 14, reach = 12) {
+function snap(box, others, area, gap = GAP, reach = 12) {
   const best = (from, to) => to.map((t) => t - from).filter((d) => Math.abs(d) <= reach).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
   const near = (a, b, size, other) => a < b + other + gap + reach && b < a + size + gap + reach;
   const xs = [area.x + gap, area.x + area.width - gap - box.width];
@@ -83,11 +217,31 @@ function snap(box, others, area, gap = 14, reach = 12) {
   return { ...box, x: box.x + (best(box.x, xs) ?? 0), y: box.y + (best(box.y, ys) ?? 0) };
 }
 
-/** A free spot for a new panel: from the top right corner down, then the next column. */
-function findSpot([width, height], others, area, gap = 14) {
-  const hits = (x, y) => others.some((o) => x < o.x + o.width + gap && o.x < x + width + gap && y < o.y + o.height + gap && o.y < y + height + gap);
-  for (let x = area.x + area.width - gap - width; x >= area.x; x -= 31) for (let y = area.y + gap; y + height + gap <= area.y + area.height; y += 31) if (!hits(x, y)) return { x, y };
+const hits = (x, y, width, height, others, gap) => others.some((o) => x < o.x + o.width + gap && o.x < x + width + gap && y < o.y + o.height + gap && o.y < y + height + gap);
+/** A free spot for a new panel, in even columns from the top right corner. */
+function findSpot([width, height], others, area, gap = GAP) {
+  const cell = SIZES.small[0] + gap, right = area.x + area.width - gap;
+  // In line first, then anywhere there is room.
+  for (const step of [cell, 31]) for (let far = right; far - width >= area.x; far -= step) for (let y = area.y + gap; y + height + gap <= area.y + area.height; y += step) if (!hits(far - width, y, width, height, others, gap)) return { x: far - width, y };
   return { x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2) };
+}
+/** Puts all panels in even columns, big ones first, and otherwise in the order they were in. */
+function tidy(panels, area) {
+  const big = (p) => p.width * p.height > 100_000;
+  const order = [...panels].sort((a, b) => big(b) - big(a) || Math.round((b.x + b.width - a.x - a.width) / 120) || a.y - b.y);
+  const placed = [];
+  for (const p of order) placed.push({ ...p, ...findSpot([p.width, p.height], placed, area) });
+  return placed;
+}
+
+/** A panel whose edge or corner ("n", "se") is pulled. The other side stays where it is. */
+function pull(box, side, dx, dy, min, max = 900) {
+  const out = { ...box };
+  if (/[ew]/.test(side)) out.width = clamp(box.width + (side.includes("w") ? -dx : dx), min[0], max);
+  if (/[ns]/.test(side)) out.height = clamp(box.height + (side.includes("n") ? -dy : dy), min[1], max);
+  if (side.includes("w")) out.x = box.x + box.width - out.width;
+  if (side.includes("n")) out.y = box.y + box.height - out.height;
+  return out;
 }
 
 /** Brings a panel back when the screen it was on is gone or smaller. */
@@ -126,4 +280,4 @@ function readWeather(raw) {
   };
 }
 
-module.exports = { TYPES, SIZES, EDGE, clamp, timer, pomodoro, PLAN, dayOf, todos, snap, findSpot, keepOnScreen, placeWallpaper, sky, readWeather, MIN };
+module.exports = { TYPES, SIZES, EDGE, GAP, EVERY, again, due, readTime, buddy, split, style, STYLE, tidy, clamp, timer, pomodoro, PLAN, dayOf, todos, snap, pull, findSpot, keepOnScreen, placeWallpaper, sky, readWeather, MIN };

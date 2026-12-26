@@ -1,17 +1,25 @@
 # Panes
 
-Glass widgets for the Windows desktop: clock, weather, to-do, timer and pomodoro.
+Glass widgets for the Windows desktop: clock, flip clock, weather, to-do, timer, pomodoro, computer and Pip.
 
-Each widget shows your real wallpaper behind it, bent at the edges like a thick lens. Text turns black or white, whichever reads better there.
+Each widget shows what is really behind it, bent at the edges like a thick lens. That includes moving wallpapers from apps such as Wallpaper Engine and Lively.
 
 ## Using it
 
-- **Move:** drag anywhere on the glass. Widgets settle beside each other and along the screen edge
-- **Resize:** pull the bottom right corner. Double-click it to go through the set sizes
+- **Move:** drag the glass. Widgets settle beside each other and along the screen edge
+- **Resize:** pull any edge or corner. Double-click a corner to go through the set sizes
+- **Remove:** the cross at the top left, or right-click
 - **Pin:** the pin at the top right keeps a widget above other windows
-- **More:** right-click a widget. The tray icon and Ctrl + Alt + W bring them all to the front
+- **Look:** right-click, then **Change its look**. Liquid glass, frosted glass or solid, with a colour or gradient, for one widget or all of them
+- **Reminders:** type a time with a to-do, such as `Pay rent Friday 9am` or `Drink water every hour`, or use its bell
+- **Pip:** tell it everything on your mind, split by commas. It asks what is for today, then offers one thing at a time. It also lines up the widgets
 - **To-do:** double-click a line to change it, drag to reorder. Alt + arrow keys also move it
 - **Timer:** turn the mouse wheel over the time to change it
+- Ctrl + Alt + W or the tray icon brings all widgets to the front
+
+## Temperatures
+
+The graphics card's temperature comes from its driver. Windows does not give programs the processor's temperature, so for that keep [Core Temp](https://www.alcpu.com/CoreTemp/) open, or [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) with its remote web server switched on.
 
 ## Run it
 
@@ -38,6 +46,6 @@ Installed copies look for the newest release a few times a day, download only th
 ## Good to know
 
 - Everything you write stays in one file on your computer. Only the chosen city is sent, to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use
-- Moving wallpapers from other apps cannot be read, so the glass shows the ordinary Windows wallpaper instead
+- A moving wallpaper is looked at every three seconds, and not while a window fills the screen
 - Widgets that are not pinned stay behind your windows, and are there when you show the desktop
 - Inter is used under the SIL Open Font License

@@ -24,3 +24,11 @@ test("work is kept, and a damaged file falls back to the last good one", () => {
   assert.deepEqual([s.data.todos.length, s.isNew, fs.readFileSync(`${file}.unreadable`, "utf8")], [0, false, "junk"]);
   fs.rmSync(dir, { recursive: true });
 });
+
+test("settings from before 0.3 become a style", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "panes-"));
+  fs.writeFileSync(path.join(dir, "panes.json"), JSON.stringify({ widgets: [{ id: "a" }], todos: [], settings: { look: "light", glass: "frosted", units: "f" } }));
+  const { settings } = open(dir).data;
+  assert.deepEqual([settings.style.surface, settings.style.ink, settings.units, settings.notify, "glass" in settings], ["frosted", "dark", "f", true, false]);
+  fs.rmSync(dir, { recursive: true });
+});

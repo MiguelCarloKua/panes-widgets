@@ -1,29 +1,157 @@
 import { h, ICON, sky, setText } from "./draw.js";
+import { paint } from "./glass.js";
+import { pip } from "./pip.js";
 const { panes } = window;
 const act = panes.act;
-let state;
-
-const PIC = {
-  clock: ["linear-gradient(140deg,#fdfdff,#c9d3e6)", `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#fff" stroke="#11131a" stroke-width="2"/><path d="M20 20V10M20 20l7 4" stroke="#11131a" stroke-width="2.6" stroke-linecap="round"/><path d="M20 23 14 33" stroke="#ff7a1a" stroke-width="1.6" stroke-linecap="round"/></svg>`, "Clock face or digital"],
-  weather: ["linear-gradient(160deg,#2f7df0,#8fd0ff)", sky("partly"), "Now, hours and days"],
-  todo: ["linear-gradient(160deg,#ffb340,#ff7a1a)", `<svg viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 3 3 5-6M6 27l3 3 5-6M20 12h14M20 28h14"/></svg>`, "A list to tick off"],
-  timer: ["linear-gradient(160deg,#4b4f62,#1d2030)", `<svg viewBox="0 0 40 40" fill="none" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15" stroke="#6b7189"/><path d="M20 5a15 15 0 1 1-13 22.500" stroke="#ff9f2e"/><path d="M20 12v8l5 3" stroke="#fff" stroke-width="3"/></svg>`, "Counts down and rings"],
-  pomodoro: ["linear-gradient(160deg,#ff7a6b,#d92f2f)", `<svg viewBox="0 0 40 40"><circle cx="20" cy="23" r="14" fill="#fff"/><path d="M20 11c-3-4-8-4-10-2 3 3 6 4 10 2Zm0 0c3-4 8-4 10-2-3 3-6 4-10 2Zm0 0V4" fill="#2fae62" stroke="#2fae62" stroke-width="2" stroke-linejoin="round"/><path d="M20 23v-6M20 23l4 3" stroke="#d92f2f" stroke-width="2.600" stroke-linecap="round"/></svg>`, "Focus and breaks in turn"],
-};
-const types = document.getElementById("types");
-function gallery() {
-  types.replaceChildren(...Object.entries(state.types).map(([type, { name }]) => {
-    const [c, pic, words] = PIC[type], n = state.widgets.filter((w) => w.type === type).length;
-    const li = h(`<li><button><div class="pic" style="--c:${c}">${pic}</div><div><b>${name}</b><span>${words}${n ? `. ${n} on your desktop` : ""}</span></div></button></li>`);
-    li.firstElementChild.setAttribute("aria-label", `Add ${name}`);
-    li.firstElementChild.onclick = () => act("widget:add", type);
-    return li;
-  }));
-}
-
-const box = document.getElementById("fields");
+const $ = (id) => document.getElementById(id);
+let state = (await panes.start()).state;
 const redraw = [];
-const row = (html) => box.appendChild(h(`<div class="field">${html}</div>`));
+
+// ---------- pages
+const PAGES = { widgets: ["Widgets", ICON.tidy], look: ["Look", '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 3a7 7 0 0 1 0 14Z" fill="currentColor"/></svg>'], settings: ["Settings", '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h7M15 6h2M3 14h2M10 14h7"/><circle cx="12.5" cy="6" r="2.2"/><circle cx="7.5" cy="14" r="2.2"/></svg>'] };
+const go = (page) => {
+  for (const b of $("nav").children) {
+    const on = b.dataset.page === page;
+    b.setAttribute("aria-selected", on);
+    b.tabIndex = on ? 0 : -1;
+    $(b.dataset.page).hidden = !on;
+  }
+  scrollTo(0, 0);
+};
+$("nav").append(...Object.entries(PAGES).map(([page, [name, icon]]) => {
+  const b = h(`<button role="tab" data-page="${page}" aria-controls="${page}">${icon}<span>${name}</span></button>`);
+  b.onclick = () => go(page);
+  return b;
+}));
+$("nav").onkeydown = (e) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key], all = [...$("nav").children], i = all.indexOf(document.activeElement);
+  if (step && i >= 0) (e.preventDefault(), all[(i + step + all.length) % all.length].focus(), document.activeElement.click());
+};
+
+// ---------- widgets
+const flip = `<svg viewBox="0 0 60 40"><g fill="#2b2e36"><rect x="1" y="4" width="27" height="32" rx="5"/><rect x="32" y="4" width="27" height="32" rx="5"/></g><g fill="#fff" font-family="Inter" font-weight="700" font-size="20" text-anchor="middle"><text x="14.5" y="27">10</text><text x="45.5" y="27">09</text></g><path d="M1 20h27M32 20h27" stroke="#0c0d10" stroke-width="1.4"/></svg>`;
+const ADD = [
+  ["clock", "analog", "Clock", "Round, digital or flip", "#fdfdff,#c9d3e6", `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="#fff" stroke="#11131a" stroke-width="2"/><path d="M20 20V10M20 20l7 4" stroke="#11131a" stroke-width="2.6" stroke-linecap="round"/><path d="M20 23 14 33" stroke="#ff7a1a" stroke-width="1.6" stroke-linecap="round"/></svg>`],
+  ["clock", "flip", "Flip clock", "Leaves that fall over", "#aeb6c9,#5d657a", flip],
+  ["weather", null, "Weather", "Now, hours and days", "#2f7df0,#8fd0ff", sky("partly")],
+  ["todo", null, "To-do", "A list with reminders", "#ffb340,#ff7a1a", `<svg viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 3 3 5-6M6 27l3 3 5-6M20 12h14M20 28h14"/></svg>`],
+  ["buddy", null, "Pip", "Helps you sort it all", "#d9ceff,#9a86ee", pip("happy")],
+  ["computer", null, "Computer", "How busy and how warm", "#1f2a37,#0f151d", `<svg viewBox="0 0 40 40" fill="none" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15" stroke="#33414f"/><path d="M20 5a15 15 0 0 1 14.3 19.5" stroke="#4be08d"/><circle cx="20" cy="20" r="7.5" stroke="#33414f"/><path d="M20 12.500a7.5 7.5 0 1 1-7.5 7.5" stroke="#5cb3ff"/></svg>`],
+  ["timer", null, "Timer", "Counts down and rings", "#4b4f62,#1d2030", `<svg viewBox="0 0 40 40" fill="none" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15" stroke="#6b7189"/><path d="M20 5a15 15 0 1 1-13 22.5" stroke="#ff9f2e"/><path d="M20 12v8l5 3" stroke="#fff" stroke-width="3"/></svg>`],
+  ["pomodoro", null, "Pomodoro", "Focus and breaks in turn", "#ff7a6b,#d92f2f", `<svg viewBox="0 0 40 40"><circle cx="20" cy="23" r="14" fill="#fff"/><path d="M20 11c-3-4-8-4-10-2 3 3 6 4 10 2Zm0 0c3-4 8-4 10-2-3 3-6 4-10 2Zm0 0V4" fill="#2fae62" stroke="#2fae62" stroke-width="2" stroke-linejoin="round"/><path d="M20 23v-6M20 23l4 3" stroke="#d92f2f" stroke-width="2.6" stroke-linecap="round"/></svg>`],
+];
+const picOf = (w) => ADD.find(([type, face]) => type === w.type && (type !== "clock" || (face === "flip") === (w.face === "flip")));
+/** "Clock 2" when there are more of the same. */
+const nameOf = (w) => {
+  const name = picOf(w)[2], same = state.widgets.filter((x) => picOf(x)[2] === name);
+  return same.length > 1 ? `${name} ${same.indexOf(w) + 1}` : name;
+};
+const pic = ([, , , , c, svg]) => `<div class="pic" style="--c:linear-gradient(150deg,${c})">${svg}</div>`;
+$("types").append(...ADD.map((it) => {
+  const [type, face, name, words] = it;
+  const li = h(`<li><button>${pic(it)}<div><b>${name}</b><span>${words}</span></div></button></li>`);
+  li.firstElementChild.setAttribute("aria-label", `Add ${name}`);
+  li.firstElementChild.onclick = () => act("widget:add", { type, face: face ?? undefined });
+  return li;
+}));
+$("tidy").onclick = () => act("tidy");
+redraw.push(() => {
+  const focus = document.activeElement?.closest?.("#mine li")?.dataset.id;
+  const at = [...$("mine").children].findIndex((l) => l.dataset.id === focus);
+  $("tidy").hidden = !state.widgets.length;
+  $("mine").replaceChildren(...(state.widgets.length ? state.widgets.map((w) => {
+    const name = nameOf(w);
+    const li = h(`<li data-id="${w.id}">${pic(picOf(w))}<b>${name}</b><button class="go edit">Change look</button><button class="go bin">Remove</button></li>`);
+    li.querySelector(".edit").setAttribute("aria-label", `Change the look of ${name}`);
+    li.querySelector(".bin").setAttribute("aria-label", `Remove ${name}`);
+    li.querySelector(".edit").onclick = () => editLook(w.id);
+    li.querySelector(".bin").onclick = () => act("widget:remove", w.id);
+    return li;
+  }) : [h(`<li class="none">Nothing here yet. Choose one above.</li>`)]));
+  if (focus) ($("mine").children[Math.min(at, state.widgets.length - 1)]?.querySelector(".bin") ?? $("types").querySelector("button")).focus();
+});
+
+// ---------- look
+let who = "";
+const target = () => state.widgets.find((w) => w.id === who);
+const current = () => target()?.style ?? state.settings.style;
+const setLook = (what) => act("style:set", { id: who || null, style: { ...current(), ...what } });
+const editLook = (id) => {
+  who = id;
+  go("look");
+  drawLook();
+};
+const PAINTS = [["Midnight", "#2a3560", "#0b0f22"], ["Ocean", "#1f6fe0", "#13b6b0"], ["Aurora", "#12b981", "#4338ca"], ["Grape", "#8b5cf6", "#d14ad6"], ["Sunset", "#ff8a3d", "#e02f6b"], ["Rose", "#ff6f91", "#ffb3a0"], ["Peach", "#ffd1a8", "#ff9e9e"], ["Sky", "#a9d8ff", "#eaf6ff"], ["Mint", "#b9f3d8", "#7fdcc0"], ["Forest", "#2f8f5b", "#0f3d2e"], ["Graphite", "#4a4e5a", "#1d1f26"], ["Snow", "#ffffff", "#e6e9f0"]];
+const DOTS = [["Orange", "#ff9f2e"], ["Red", "#ff5b52"], ["Pink", "#ff6fb0"], ["Violet", "#a07bff"], ["Blue", "#3d9bff"], ["Teal", "#2cc5bd"], ["Green", "#3ddc84"], ["Yellow", "#ffd23f"]];
+const styles = $("styles");
+const group = (name, el) => styles.appendChild(h(`<fieldset><legend>${name}</legend></fieldset>`)).appendChild(el);
+const looks = [];
+const segments = (key, options) => {
+  const el = h(`<div class="pick">${Object.entries(options).map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>`);
+  for (const b of el.children) {
+    b.onclick = () => setLook({ [key]: b.dataset.v });
+    looks.push((s) => b.setAttribute("aria-pressed", s[key] === b.dataset.v));
+  }
+  return el;
+};
+group("Material", segments("surface", { liquid: "Liquid glass", frosted: "Frosted glass", solid: "Solid" }));
+{
+  const el = h(`<div><div class="paints"><button data-i="" title="No colour"><i class="off"></i><span>None</span></button>${PAINTS.map(([n, a, b], i) => `<button data-i="${i}"><i style="background:linear-gradient(160deg,${a},${b})"></i><span>${n}</span></button>`).join("")}</div>
+<div class="own"><label>Colour <input type="color" id="from"></label><label class="two">To <input type="color" id="to"></label><label class="mix"><input type="checkbox" role="switch" id="mix"> Gradient</label><label class="two turn">Direction <input type="range" id="angle" min="0" max="360" step="5"></label></div></div>`);
+  group("Colour", el);
+  for (const b of el.querySelectorAll(".paints button")) {
+    const it = PAINTS[b.dataset.i];
+    b.onclick = () => setLook({ paint: it ? { from: it[1], to: it[2], angle: 160 } : null });
+    looks.push(({ paint: p }) => b.setAttribute("aria-pressed", it ? p?.from === it[1] && p?.to === it[2] : !p));
+  }
+  const [from, to, mix, angle] = ["from", "to", "mix", "angle"].map((id) => el.querySelector(`#${id}`));
+  const send = () => setLook({ paint: { from: from.value, to: mix.checked ? to.value : null, angle: Number(angle.value) } });
+  for (const i of [from, to, angle]) i.oninput = send;
+  mix.onchange = send;
+  looks.push(({ paint: p }) => {
+    from.value = p?.from ?? "#3b4a7a";
+    if (p?.to || !p) to.value = p?.to ?? "#8b5cf6";
+    mix.checked = !!p?.to;
+    angle.value = p?.angle ?? 160;
+    for (const l of el.querySelectorAll(".two")) l.hidden = !p?.to;
+  });
+}
+{
+  const el = h(`<div class="dots"><button data-c="" class="auto">Automatic</button>${DOTS.map(([n, c]) => `<button data-c="${c}" aria-label="${n}" title="${n}" style="--d:${c}"></button>`).join("")}<input type="color" aria-label="Another accent colour" title="Another colour"></div>`);
+  group("Accent", el);
+  for (const b of el.querySelectorAll("button")) {
+    b.onclick = () => setLook({ accent: b.dataset.c || null });
+    looks.push((s) => b.setAttribute("aria-pressed", (s.accent ?? "") === b.dataset.c));
+  }
+  const own = el.querySelector("input");
+  own.oninput = () => setLook({ accent: own.value });
+  looks.push((s) => (own.value = s.accent ?? "#ff9f2e"));
+}
+group("Text", segments("ink", { auto: "Automatic", light: "White", dark: "Dark" }));
+function drawLook() {
+  if (who && !target()) who = "";
+  const s = current(), own = state.widgets.filter((w) => w.style);
+  $("who").replaceChildren(new Option("All widgets", "", false, !who), ...state.widgets.map((w) => new Option(nameOf(w), w.id, false, w.id === who)));
+  const same = $("same");
+  same.hidden = who ? !target().style : !own.length;
+  setText(same, who ? "Match the others" : `Also the ${own.length} with ${own.length === 1 ? "its" : "their"} own look`);
+  for (const l of looks) l(s);
+  const p = $("preview");
+  p.dataset.surface = s.surface;
+  p.toggleAttribute("data-paint", !!s.paint);
+  if (s.paint) p.style.setProperty("--paint", paint(s.paint));
+  const light = (c) => (0.2126 * parseInt(c.slice(1, 3), 16) + 0.7152 * parseInt(c.slice(3, 5), 16) + 0.0722 * parseInt(c.slice(5), 16)) / 255;
+  p.dataset.ink = s.ink !== "auto" ? s.ink : s.paint && (light(s.paint.from) + light(s.paint.to ?? s.paint.from)) / 2 > 0.62 ? "dark" : "light";
+  p.style.setProperty("--tone", s.accent ?? "#ff9f2e");
+}
+$("who").onchange = () => ((who = $("who").value), drawLook());
+$("same").onclick = () => (who ? act("style:set", { id: who, style: null }) : act("style:same"));
+redraw.push(drawLook);
+
+// ---------- settings
+const fields = $("fields");
+const title = (name) => fields.appendChild(h(`<h2>${name}</h2>`));
+const row = (html) => fields.appendChild(h(`<div class="field">${html}</div>`));
 function pick(key, label, options, note = "") {
   const el = row(`<span>${label}</span><div class="pick" role="group" aria-label="${label}">${Object.entries(options).map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("")}</div>${note && `<small>${note}</small>`}`);
   for (const b of el.querySelectorAll("button")) {
@@ -31,7 +159,7 @@ function pick(key, label, options, note = "") {
     redraw.push(() => b.setAttribute("aria-pressed", state.settings[key] === b.dataset.v));
   }
 }
-function flip(id, label, get, set, note = "") {
+function toggle(id, label, get, set, note = "") {
   const el = row(`<label for="${id}">${label}</label><input type="checkbox" role="switch" id="${id}">${note && `<small>${note}</small>`}`);
   const i = el.querySelector("input");
   i.onchange = () => set(i.checked);
@@ -44,10 +172,16 @@ function number(key, label, lo, hi) {
   redraw.push(() => document.activeElement !== i && (i.value = state.pomodoro.plan[key]));
   i.onblur = () => (i.value = state.pomodoro.plan[key]);
 }
-
-state = (await panes.start()).state;
+title("Reminders");
+toggle("notify", "Desktop notifications", () => state.settings.notify, (notify) => act("settings", { notify }), "For reminders, timers and breaks. Give a to-do a time with its bell, or type it, like Pay rent Friday 9am.");
 {
-  const el = box.appendChild(h(`<div class="field city"><label for="city">City for the weather</label><span></span><form class="city"><input type="text" id="city" placeholder="Search for a city" autocomplete="off"><button>Search</button></form><div class="city" id="cities" role="status"></div></div>`));
+  const el = row(`<span>Try it</span><button class="go">Send one now</button><small role="status"></small>`);
+  el.querySelector("button").onclick = async () => setText(el.querySelector("small"), (await act("note:test")) ? "Sent. If nothing appeared, allow Panes under Notifications in the Windows settings and turn off Do not disturb." : "Turn on desktop notifications first.");
+}
+toggle("sound", "Play a sound", () => state.settings.sound, (sound) => act("settings", { sound }));
+title("Weather and time");
+{
+  const el = fields.appendChild(h(`<div class="field city"><label for="city">City for the weather</label><span></span><form class="city"><input type="text" id="city" placeholder="Search for a city" autocomplete="off"><button>Search</button></form><div class="city" id="cities" role="status"></div></div>`));
   const input = el.querySelector("input"), found = el.querySelector("#cities");
   redraw.push(() => setText(el.querySelector("span"), state.settings.city ? [state.settings.city.name, state.settings.city.area].filter(Boolean).join(", ") : "Not chosen yet"));
   el.querySelector("form").onsubmit = async (e) => {
@@ -67,19 +201,18 @@ state = (await panes.start()).state;
     }
   };
 }
-pick("glass", "Glass", { clear: "Clear", frosted: "Frosted" });
-pick("look", "Text", { auto: "Automatic", light: "Dark", dark: "White" }, "Automatic picks whichever reads better on your wallpaper.");
 pick("units", "Temperature", { c: "°C", f: "°F" });
 pick("hours", "Clock", { auto: "As Windows", 12: "12-hour", 24: "24-hour" });
-flip("snap", "Line widgets up", () => state.settings.snap, (snap) => act("settings", { snap }), "They settle beside each other and along the screen edge.");
-flip("sound", "Play a sound when time is up", () => state.settings.sound, (sound) => act("settings", { sound }));
-flip("startup", "Open when Windows starts", () => state.settings.startup, (startup) => act("settings", { startup }));
+title("Pomodoro");
 number("focus", "Focus minutes", 1, 180);
 number("short", "Short break minutes", 1, 60);
 number("long", "Long break minutes", 1, 90);
 number("every", "Rounds before a long break", 2, 10);
-flip("auto", "Start the next part by itself", () => state.pomodoro.plan.auto, (auto) => act("pomodoro:plan", { auto }));
-flip("updates", "Update by itself", () => state.settings.updates, (updates) => act("settings", { updates }), "Looks for a new version a few times a day and installs it when Panes next closes.");
+toggle("auto", "Start the next part by itself", () => state.pomodoro.plan.auto, (auto) => act("pomodoro:plan", { auto }));
+title("Panes");
+toggle("snap", "Line widgets up", () => state.settings.snap, (snap) => act("settings", { snap }), "They settle beside each other and along the screen edge.");
+toggle("startup", "Open when Windows starts", () => state.settings.startup, (startup) => act("settings", { startup }));
+toggle("updates", "Update by itself", () => state.settings.updates, (updates) => act("settings", { updates }), "Looks for a new version a few times a day and installs it when Panes next closes.");
 {
   const el = row(`<span></span><button class="go">Check now</button><small role="status"></small>`);
   const [name, button, note] = el.children;
@@ -90,7 +223,7 @@ flip("updates", "Update by itself", () => state.settings.updates, (updates) => a
     setText(note, { off: "Updates work in the installed Windows app.", idle: "", checking: "Looking for a new version", current: "This is the newest version.", getting: `Getting version ${u.version}: ${u.percent}%`, ready: `Version ${u.version} is ready.`, problem: "Could not get an update. Try again later." }[u.state]);
     button.disabled = ["off", "checking", "getting", "ready"].includes(u.state);
   });
-  const ready = document.getElementById("ready");
+  const ready = $("ready");
   let shown;
   redraw.push(() => {
     const v = state.update.state === "ready" ? state.update.version : "";
@@ -104,10 +237,12 @@ flip("updates", "Update by itself", () => state.settings.updates, (updates) => a
 }
 if (state.shortcut) row(`<span>Bring widgets to the front</span><kbd>${state.shortcut}</kbd>`);
 
+const open = (part) => (part?.startsWith("look:") ? editLook(part.slice(5)) : go(PAGES[part] ? part : "widgets"));
 const use = (s) => {
   state = s;
-  gallery();
   redraw.forEach((r) => r());
 };
 panes.on("state", use);
+panes.on("part", open);
 use(state);
+open(new URLSearchParams(location.search).get("part"));

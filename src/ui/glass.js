@@ -1,7 +1,7 @@
 // Liquid glass. The panel shows the desktop picture that is really behind it, bent near the edges
 // the way a thick lens bends it, with light catching the rim.
 
-const RADIUS = 30;
+const RADIUS = 28;
 const OUT = 70; // The picture reaches this far past the glass, so the edges have something to bend.
 
 /** How far a point is inside a rounded rectangle, and which way is out. */
@@ -45,6 +45,8 @@ const make = (tag, props) => {
   return el;
 };
 
+export const paint = (p) => `linear-gradient(${p.angle}deg, ${p.from}, ${p.to ?? p.from})`;
+
 export function glass(panel) {
   const wall = panel.querySelector(".wall");
   const svg = make("svg", { width: 0, height: 0, "aria-hidden": "true" });
@@ -57,29 +59,32 @@ export function glass(panel) {
   svg.append(filter);
   document.body.append(svg);
 
-  let walls = {}, place = null, settings = { look: "auto", glass: "clear" }, shape = "";
+  let walls = {}, place = null, style = { surface: "liquid", ink: "auto", paint: null }, shape = "";
   const small = document.createElement("canvas"); // For measuring how bright the desktop is here.
   small.width = small.height = 12;
   const pictures = new Map();
 
   function reshape() {
     const { clientWidth: w, clientHeight: h } = panel;
-    const now = `${w}x${h}${settings.glass}`;
+    const now = `${w}x${h}${style.surface}`;
     if (now === shape || !w || !h) return;
     shape = now;
-    const frosted = settings.glass === "frosted";
+    const frosted = style.surface === "frosted";
     for (const el of [filter, image]) {
       el.setAttribute("width", w + 2 * OUT);
       el.setAttribute("height", h + 2 * OUT);
     }
     image.setAttribute("href", lens(w, h, RADIUS, Math.min(34, w / 4, h / 4)));
-    blur.setAttribute("stdDeviation", frosted ? 16 : 2.2);
+    blur.setAttribute("stdDeviation", frosted ? 20 : 2.6);
     bend.setAttribute("scale", frosted ? 70 : 104);
-    wall.style.filter = `url(#lens) saturate(${frosted ? 1.7 : 1.35})`;
+    wall.style.filter = `url(#lens) saturate(${frosted ? 1.6 : 1.3})`;
   }
 
+  let covered = false;
   function look(w) {
-    if (settings.look !== "auto") return void (document.documentElement.dataset.ink = settings.look === "light" ? "dark" : "light");
+    // A sky is painted over the glass, and its text is white.
+    if (covered && !style.paint) return void (document.documentElement.dataset.ink = "light");
+    if (style.ink !== "auto") return void (document.documentElement.dataset.ink = style.ink);
     const img = pictures.get(w.url);
     let bright = 0.2;
     if (img?.complete && img.naturalWidth) {
@@ -95,6 +100,13 @@ export function glass(panel) {
       const [r, g, b] = w.colour.match(/\d+/g).map(Number);
       bright = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     }
+    // Colour laid over the glass changes what the text sits on.
+    const colours = style.paint ? [style.paint.from, style.paint.to ?? style.paint.from] : style.surface === "solid" ? ["#1b1d24"] : [];
+    if (colours.length) {
+      const own = colours.reduce((n, c) => n + (0.2126 * parseInt(c.slice(1, 3), 16) + 0.7152 * parseInt(c.slice(3, 5), 16) + 0.0722 * parseInt(c.slice(5), 16)) / 255 / colours.length, 0);
+      const cover = { liquid: 0.5, frosted: 0.62, solid: 1 }[style.surface];
+      bright = bright * (1 - cover) + own * cover;
+    }
     // A little slack, so the text does not flicker between black and white while a panel is moved.
     const was = document.documentElement.dataset.ink;
     document.documentElement.dataset.ink = bright > (was === "dark" ? 0.54 : 0.62) ? "dark" : "light";
@@ -107,8 +119,9 @@ export function glass(panel) {
     requestAnimationFrame(() => {
       queued = false;
       reshape();
-      const w = place && (walls[place.screen] ?? Object.values(walls)[0]);
-      if (!w) return;
+      const w = walls[place?.screen] ?? Object.values(walls)[0];
+      if (!place || !w) return;
+      if (style.surface === "solid") return look(w);
       const at = panel.getBoundingClientRect();
       const x = place.x + at.x, y = place.y + at.y;
       wall.style.backgroundColor = w.colour;
@@ -116,10 +129,15 @@ export function glass(panel) {
         if (!pictures.has(w.url)) {
           pictures.clear();
           const img = new Image();
-          img.onload = draw;
+          // The one before stays until this one is ready, so a moving wallpaper never blinks.
+          img.onload = () => {
+            if (!pictures.has(w.url)) return;
+            wall.style.transition = w.live ? "background-image .7s steps(7)" : "";
+            wall.style.backgroundImage = `url(${w.url})`;
+            draw();
+          };
           img.src = w.url;
           pictures.set(w.url, img);
-          wall.style.backgroundImage = `url(${w.url})`;
         }
         wall.style.backgroundSize = `${w.width}px ${w.height}px`;
         wall.style.backgroundRepeat = w.repeat ? "repeat" : "no-repeat";
@@ -134,7 +152,20 @@ export function glass(panel) {
   new ResizeObserver(draw).observe(panel);
   return {
     place: (p) => ((place = p), draw()),
+    dark: (on) => ((covered = on), draw()),
     walls: (w) => ((walls = w), pictures.clear(), draw()),
-    settings: (s) => ((settings = s), (document.documentElement.dataset.glass = s.glass), draw()),
+    style(s) {
+      style = s;
+      const root = document.documentElement, p = s.paint;
+      root.dataset.surface = s.surface;
+      root.toggleAttribute("data-paint", !!p);
+      if (p) root.style.setProperty("--paint", paint(p));
+      if (s.accent) root.style.setProperty("--accent", s.accent);
+      // On a colour of one's own, rings and ticks are plain rather than a second colour that may clash.
+      else if (p) root.style.setProperty("--accent", "var(--ink)");
+      else root.style.removeProperty("--accent");
+      root.style.setProperty("--pip", s.accent ?? "#6a48f2");
+      draw();
+    },
   };
 }

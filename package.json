@@ -1,7 +1,7 @@
 {
   "name": "panes-widgets",
   "productName": "Panes",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Glass widgets for the Windows desktop",
   "author": "Miguel Kua",
   "private": true,

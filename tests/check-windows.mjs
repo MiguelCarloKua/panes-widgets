@@ -90,6 +90,24 @@ $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
   };
   const list2 = (await fetch("http://127.0.0.1:9334/json/list").then((r) => r.json())).filter((t) => t.url.includes("widget.html"));
   const widgets = await Promise.all(list2.map(connect));
+  // Pull the corner of one with the real mouse. It has to be on top, or something else gets the press.
+  for (const run of widgets) await run("panes.act('widget:pin')");
+  const ONE = "panes.start().then((s) => { const w = s.state.widgets.find((w) => w.id === panes.id); return [w.x, w.y, w.w, w.h, devicePixelRatio]; })";
+  const [x, y, w, h, k] = await widgets[0](ONE);
+  const at = [x + w - 5, y + h - 5, x + w - 85, y + h + 60].map((n) => Math.round(n * k));
+  console.log(spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/mouse.ps1", `drag ${at.join(" ")}`], { encoding: "utf8" }).stdout.trim());
+  for (const run of widgets) {
+    if (!(await run("!!document.querySelector('.tick')"))) continue;
+    // Lined up, so that nothing covers it.
+    await run("panes.act('tidy')");
+    await wait(700);
+    const spot = await run("(() => { const b = document.querySelector('.tick').getBoundingClientRect(); return [screenX + b.x + b.width / 2, screenY + b.y + b.height / 2].map((n) => Math.round(n * devicePixelRatio)); })()");
+    console.log(spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tests/mouse.ps1", `click ${spot.join(" ")}`], { encoding: "utf8" }).stdout.trim());
+    need("a to-do can be ticked with the mouse", await run("panes.start().then((s) => s.state.todos.some((t) => t.done))"));
+  }
+  const now = await widgets[0](ONE);
+  need(`the corner can be pulled with the mouse: ${[w, h]} to ${now.slice(2, 4)}`, now[3] > h + 30);
+  for (const run of widgets) await run("panes.act('widget:pin')");
   for (const run of widgets) await run("panes.act('widget:pin')");
   await wait(1200);
   picture("pinned");

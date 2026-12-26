@@ -1,13 +1,13 @@
 // Everything the person has set or written, in one file on this computer.
 const fs = require("node:fs");
 const path = require("node:path");
-const { pomodoro } = require("./logic.cjs");
+const { pomodoro, style } = require("./logic.cjs");
 
 const START = () => ({
   widgets: [],
   todos: [],
   pomodoro: pomodoro.fresh(),
-  settings: { look: "auto", glass: "clear", units: "c", hours: "auto", sound: true, startup: false, snap: true, updates: true, city: null },
+  settings: { style: style(), notify: true, units: "c", hours: "auto", sound: true, startup: false, snap: true, updates: true, city: null },
 });
 
 function open(folder) {
@@ -16,7 +16,11 @@ function open(folder) {
   const read = (f) => {
     const got = JSON.parse(fs.readFileSync(f, "utf8"));
     if (!got || !Array.isArray(got.widgets) || !Array.isArray(got.todos)) throw new Error("shape");
-    return { ...START(), ...got, settings: { ...START().settings, ...got.settings }, pomodoro: { ...START().pomodoro, ...got.pomodoro } };
+    const { look, glass, ...settings } = got.settings ?? {};
+    // Before 0.3 there were two switches instead of a style.
+    settings.style = style(settings.style ?? { surface: glass === "frosted" ? "frosted" : "liquid", ink: { light: "dark", dark: "light" }[look] });
+    const widgets = got.widgets.map((w) => (w.style ? { ...w, style: style(w.style) } : w));
+    return { ...START(), ...got, widgets, settings: { ...START().settings, ...settings }, pomodoro: { ...START().pomodoro, ...got.pomodoro } };
   };
   let isNew = false;
   try {

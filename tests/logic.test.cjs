@@ -50,8 +50,8 @@ test("to-dos are added above done ones, moved, and removed when emptied", () => 
 const area = { x: 0, y: 0, width: 1920, height: 1040 };
 const box = (x, y, width = 170, height = 170) => ({ x, y, width, height });
 test("a panel settles beside its neighbour and at the screen edge", () => {
-  assert.deepEqual(L.snap(box(190, 106), [box(6, 100)], area), box(190, 100));
-  assert.deepEqual(L.snap(box(1744, 20), [], area), box(1736, 14));
+  assert.deepEqual(L.snap(box(192, 106), [box(6, 100)], area), box(192, 100));
+  assert.deepEqual(L.snap(box(1744, 20), [], area), box(1734, 16));
   assert.deepEqual(L.snap(box(600, 500), [box(6, 100)], area), box(600, 500), "nothing near, nothing moves");
 });
 test("new panels do not land on others", () => {

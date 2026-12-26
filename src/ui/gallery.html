@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Panes</title><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="glass.css"><link rel="stylesheet" href="gallery.css"></head>
-<body><main>
+<body><nav id="nav" role="tablist" aria-label="Panes"></nav><main>
 <div id="ready" role="status"></div>
-<section id="add"><h1>Add a widget</h1><p>Drag one anywhere. Pull its bottom right corner to resize it, or right-click it for more.</p><ul id="types"></ul></section>
-<section id="set"><h1>Settings</h1><div id="fields"></div></section>
-<p id="foot">Weather by <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a>. Everything you write stays on this computer.</p>
+<section id="widgets" role="tabpanel"><h1>Add a widget</h1><ul id="types"></ul>
+<div class="head"><h2>On your desktop</h2><button class="go" id="tidy">Line them all up</button></div><ul id="mine"></ul></section>
+<section id="look" role="tabpanel"><h1>Look</h1><div class="for"><label for="who">Change</label><select id="who"></select><button class="go" id="same" hidden></button></div>
+<div class="cols"><div id="preview" aria-hidden="true"><div class="panel"><b>10:09</b><span>Saturday</span><i></i></div></div><div id="styles"></div></div></section>
+<section id="settings" role="tabpanel"><h1>Settings</h1><div id="fields"></div>
+<p id="foot">Weather by <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a>. Everything you write stays on this computer.</p></section>
 </main><script type="module" src="gallery.js"></script></body></html>
