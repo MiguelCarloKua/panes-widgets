@@ -75,16 +75,26 @@ if (add && first) {
   await wait(2500);
   await add.run("window.close()");
   await wait(1500);
-  // A picture of the desktop, small enough to read from the log.
-  const picture = shell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  // Pictures of the desktop, small enough to read from the log.
+  const picture = (name, before = "") => {
+    const got = shell(`${before}
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
 [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
 $m = New-Object System.IO.MemoryStream
 $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
 [Convert]::ToBase64String($m.ToArray())`).trim();
-  need(`desktop picture (${picture.length})`, picture.length > 20_000);
-  for (let i = 0; i < picture.length; i += 4000) console.log(`PIC:${picture.slice(i, i + 4000)}`);
+    need(`${name} picture (${got.length})`, got.length > 20_000);
+    for (let i = 0; i < got.length; i += 4000) console.log(`PIC-${name}:${got.slice(i, i + 4000)}`);
+  };
+  const list2 = (await fetch("http://127.0.0.1:9334/json/list").then((r) => r.json())).filter((t) => t.url.includes("widget.html"));
+  const widgets = await Promise.all(list2.map(connect));
+  for (const run of widgets) await run("panes.act('widget:pin')");
+  await wait(1200);
+  picture("pinned");
+  for (const run of widgets) await run("panes.act('widget:pin')");
+  picture("desktop", "(New-Object -ComObject Shell.Application).ToggleDesktop(); Start-Sleep 2");
   await wait(500);
   const saved = JSON.parse(readFileSync(join(data, "panes.json"), "utf8"));
   need("work is saved", saved.todos.length === 2 && saved.widgets.length === 5 && !!saved.pomodoro.endsAt);
