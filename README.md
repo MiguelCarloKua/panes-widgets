@@ -47,6 +47,8 @@ npm test
 1. Raise `version` in `package.json` and push it. GitHub builds and checks the installer on Windows
 2. Publish a release on GitHub with the same number as its tag, such as `v0.2.0`. The installer is attached a few minutes later
 
+To skip the second step, add a [repository variable](https://github.com/MiguelCarloKua/panes-widgets/settings/variables/actions) named `AUTO_PUBLISH` with the value `true`. Every raised version that passes the checks is then released by itself. Remove the variable to go back to doing it by hand.
+
 Installed copies look for the newest release a few times a day, download only the parts that changed, and install it when Panes closes or when **Restart and update** is pressed. The releases must be public for this to work. Drafts and pre-releases are ignored.
 
 ## Good to know

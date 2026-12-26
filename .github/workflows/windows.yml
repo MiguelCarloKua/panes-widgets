@@ -9,6 +9,7 @@ on:
     paths-ignore: ["**.md"]
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -56,6 +57,41 @@ jobs:
             dist/Panes-Setup-*.blockmap
             dist/latest.yml
           retention-days: 7
+
+  # Publishes a version that passed everything above, once, when it is higher than the newest release.
+  # Off until the owner adds the repository variable AUTO_PUBLISH with the value true.
+  publish:
+    if: github.event_name != 'release' && github.ref_name == github.event.repository.default_branch && vars.AUTO_PUBLISH == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: publish
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          version=$(node -p "require('./package.json').version")
+          latest=$(gh api "repos/$REPO/releases" --jq '[.[] | select(.draft | not) | .tag_name][0] // "v0"')
+          if [ "v$version" = "$latest" ] || [ "$(printf '%s\n' "$version" "${latest#v}" | sort -V | tail -1)" != "$version" ]; then
+            echo "v$version is not newer than $latest, so there is nothing to publish"
+            exit 0
+          fi
+          gh run download "$RUN" --repo "$REPO" --name Panes-Setup --dir out
+          gh run download "$RUN" --repo "$REPO" --name For-updates --dir out
+          # What changed, from the commit that raised the version.
+          git log -1 --format=%B -S"\"version\": \"$version\"" -- package.json | sed -E '/^(Co-Authored-By|Claude-Session):/d' > notes.md
+          # A draft first, so that nobody sees it before all its files are there.
+          gh release create "v$version" out/* --repo "$REPO" --target "$SHA" --title "Panes $version" --notes-file notes.md --draft
+          gh release edit "v$version" --repo "$REPO" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
 
   attach:
     if: github.event_name == 'release'
