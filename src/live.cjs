@@ -64,6 +64,8 @@ const boxOf = (win) => {
   W.rect(win, r);
   return { win, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
 };
+/** Whether at least this many of five spots of a widget are not under another window. */
+const shows = (o, most) => [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].filter(([a, b]) => W.root(W.at((BigInt(Math.round(o.y + o.height * b)) << 32n) | (BigInt(Math.round(o.x + o.width * a)) & 0xffffffffn)), 2) === o.win).length >= most;
 const covers = (o, s, part) => {
   const w = Math.min(o.x + o.width, s.x + s.width) - Math.max(o.x, s.x), h = Math.min(o.y + o.height, s.y + s.height) - Math.max(o.y, s.y);
   return w > 0 && h > 0 && w * h >= part * s.width * s.height;
@@ -88,7 +90,7 @@ function places(s) {
   add(progman, "desktop");
   // A window of its own right above the desktop: as large as the screen, no title bar, and not the one in use.
   const all = each(0, null), below = all.indexOf(progman), front = W.front();
-  const last = all.slice(0, below < 0 ? undefined : below).filter((w) => W.visible(w) && w !== front && pidOf(w) !== process.pid && pidOf(w) !== explorer && (W.style(w, -16) & 0xc00000) !== 0xc00000 && covers(boxOf(w), s, 0.95)).at(-1);
+  const last = all.slice(0, below < 0 ? undefined : below).filter((w) => W.visible(w) && w !== front && pidOf(w) !== process.pid && pidOf(w) !== explorer && (W.style(w, -16) & 0xc00000) !== 0xc00000 && covers(boxOf(w), s, 0.85)).at(-1);
   if (last) add(last, "app");
   return out;
 }
@@ -191,8 +193,7 @@ async function fromScreen(d, s, own) {
   const [now] = got, before = kept.get(d.id);
   // Where a widget is under another window, that window was copied. What was there before is a better guess.
   if (before?.data.length === now.data.length) for (const o of own) {
-    const spots = [[0.5, 0.5], [0.12, 0.12], [0.88, 0.12], [0.12, 0.88], [0.88, 0.88]].map(([a, b]) => W.root(W.at((BigInt(Math.round(o.y + o.height * b)) << 32n) | (BigInt(Math.round(o.x + o.width * a)) & 0xffffffffn)), 2));
-    if (spots.every((w) => w === o.win)) continue;
+    if (shows(o, 5)) continue;
     const k = now.width / s.width, clip = (v, most) => Math.min(most, Math.max(0, Math.round(v)));
     const [x1, x2] = [clip((o.x - s.x) * k, now.width), clip((o.x + o.width - s.x) * k, now.width)];
     for (let y = clip((o.y - s.y) * k, now.height); y < clip((o.y + o.height - s.y) * k, now.height); y++) before.data.copy(now.data, (y * now.width + x1) * 4, (y * now.width + x1) * 4, (y * now.width + x2) * 4);
@@ -236,11 +237,10 @@ async function read(displays, { still = {}, own = [], mode = "auto", again = fal
   const out = {};
   if (mode === "plain") return Object.fromEntries(displays.map((d) => [d.id, { url: null }]));
   if (!W) return out;
-  const front = W.front(), f = front ? boxOf(front) : null, desk = new Set([W.find(0, 0, "Progman", null), ...each(0, "WorkerW")]);
   for (const d of displays) {
     const s = screen.dipToScreenRect(null, d.bounds), mine = own.filter((o) => covers(s, o, 0.3));
-    // Nobody sees the glass behind a game or a window that fills the screen, so leave the graphics card alone.
-    if (f && !desk.has(front) && f.x <= s.x && f.y <= s.y && f.x + f.width >= s.x + s.width && f.y + f.height >= s.y + s.height - 60) {
+    // While a game or other windows cover every widget, nobody sees the glass, so leave the graphics card alone.
+    if (mine.length && !mine.some((o) => shows(o, 1))) {
       out[d.id] = "same";
       continue;
     }

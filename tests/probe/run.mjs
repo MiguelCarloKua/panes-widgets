@@ -22,7 +22,7 @@ for (const [name, how, mode] of [["worker", "worker", "auto"], ["bottom", "botto
   const t = (await fetch("http://127.0.0.1:9336/json/list").then((r) => r.json())).find((t) => t.url.includes("widget"));
   const s = new WebSocket(t.webSocketDebuggerUrl);
   await new Promise((r) => (s.onopen = r));
-  const got = await new Promise((r) => ((s.onmessage = (m) => r(JSON.parse(m.data).result.result?.value)), s.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "panes.start().then(s=>({behind:s.state.behind,walls:Object.values(s.walls).map(w=>[w.colour,!!w.live,(w.url||'').length])}))", awaitPromise: true, returnByValue: true } }))));
+  const got = await new Promise((r) => ((s.onmessage = (m) => r(JSON.parse(m.data).result?.result?.value)), s.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "panes.start().then(s=>({behind:s.state.behind,walls:Object.values(s.walls).map(w=>[w.colour,!!w.live,(w.url||'').length])}))", awaitPromise: true, returnByValue: true } }))));
   console.log("STATE", name, JSON.stringify(got));
   console.log(`PIC-${name}:` + ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
