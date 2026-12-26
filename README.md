@@ -28,9 +28,12 @@ npm test
 
 `npm run windows` builds the installer into `dist`. On Linux that also needs Wine.
 
-## Publish it
+## Publish a new version
 
-GitHub builds and checks the installer on Windows after each change. Download it from the finished run on the Actions page. To make a release, publish one on GitHub with a tag such as `v0.1.0`, and the installer is attached to it.
+1. Raise `version` in `package.json` and push it. GitHub builds and checks the installer on Windows
+2. Publish a release on GitHub with the same number as its tag, such as `v0.2.0`. The installer is attached a few minutes later
+
+Installed copies look for the newest release a few times a day, download only the parts that changed, and install it when Panes closes or when **Restart and update** is pressed. The releases must be public for this to work. Drafts and pre-releases are ignored.
 
 ## Good to know
 

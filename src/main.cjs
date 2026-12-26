@@ -5,6 +5,7 @@ const path = require("node:path");
 const desktop = require("./desktop.cjs");
 const L = require("./logic.cjs");
 const store = require("./store.cjs");
+const update = require("./update.cjs");
 const wallpaper = require("./wallpaper.cjs");
 const weather = require("./weather.cjs");
 
@@ -13,6 +14,8 @@ const KEY = "Control+Alt+W";
 let db;
 let tray;
 let gallery;
+/** Only in the installed app. */
+let updates;
 let walls = {};
 let forecast = null;
 /** id of a widget -> its window */
@@ -31,7 +34,7 @@ function serve(request) {
 const widget = (id) => db.data.widgets.find((w) => w.id === id);
 const windows = () => [...open.values(), gallery].filter((w) => w && !w.isDestroyed());
 const tell = (name, data) => windows().forEach((w) => w.webContents.send(name, data));
-const share = () => ({ ...db.data, types: L.TYPES, sizes: L.SIZES, shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
+const share = () => ({ ...db.data, version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
 function change(what) {
   db.set(what);
   tell("state", share());
@@ -213,6 +216,29 @@ const spoken = (ms) => {
   return s % 3600 === 0 ? `${s / 3600}-hour` : s % 60 === 0 ? `${s / 60}-minute` : `${s}-second`;
 };
 
+// ---------- new versions
+function trayMenu() {
+  const ready = updates?.is.state === "ready";
+  tray.setToolTip(ready ? "Panes: an update is ready" : "Panes");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    ...(ready ? [{ label: `Restart to update to ${updates.is.version}`, click: updates.install }, { type: "separator" }] : []),
+    { label: "Show widgets", accelerator: KEY, click: raise },
+    { label: "Add widgets and settings", click: openGallery },
+    { type: "separator" },
+    { label: "Quit Panes", click: () => app.quit() },
+  ]));
+}
+function startUpdates() {
+  if (!app.isPackaged || process.platform !== "win32") return;
+  updates = update.make(require("electron-updater").autoUpdater, {
+    auto: () => db.data.settings.updates,
+    tell: () => (tell("state", share()), trayMenu()),
+  });
+  // Not in the first seconds, when Windows may still be starting.
+  setTimeout(updates.tick, 20_000);
+  setInterval(updates.tick, 10 * 60_000);
+}
+
 // ---------- weather
 async function updateWeather(fresh) {
   const { city } = db.data.settings;
@@ -297,6 +323,8 @@ const ACTIONS = {
     if (win) put(w.id, glass(win));
   },
   "gallery:open": () => openGallery(),
+  "update:check": () => updates?.check(),
+  "update:install": () => updates?.install(),
   "city:find": (d) => weather.findCity(text(d)),
   settings: (d) => {
     const s = { ...db.data.settings };
@@ -305,7 +333,7 @@ const ACTIONS = {
     pick("glass", ["clear", "frosted"]);
     pick("units", ["c", "f"]);
     pick("hours", ["auto", "12", "24"]);
-    for (const k of ["sound", "snap", "startup"]) if (typeof d?.[k] === "boolean") s[k] = d[k];
+    for (const k of ["sound", "snap", "startup", "updates"]) if (typeof d?.[k] === "boolean") s[k] = d[k];
     const c = d?.city;
     const moved = c && typeof c.name === "string" && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180;
     if (moved) s.city = { name: c.name.slice(0, 80), area: text(c.area).slice(0, 120), lat: c.lat, lon: c.lon };
@@ -364,8 +392,8 @@ else {
     await updateWalls();
     globalShortcut.register(KEY, raise);
     tray = new Tray(nativeImage.createFromPath(path.join(UI, "tray.png")));
-    tray.setToolTip("Panes");
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show widgets", accelerator: KEY, click: raise }, { label: "Add widgets and settings", click: openGallery }, { type: "separator" }, { label: "Quit Panes", click: () => app.quit() }]));
+    startUpdates();
+    trayMenu();
     tray.on("click", raise);
     if (db.isNew) for (const type of ["clock", "weather", "pomodoro", "todo"]) add(type);
     else db.data.widgets.filter((w) => L.TYPES[w.type]).forEach(show);

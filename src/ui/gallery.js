@@ -79,6 +79,29 @@ number("short", "Short break minutes", 1, 60);
 number("long", "Long break minutes", 1, 90);
 number("every", "Rounds before a long break", 2, 10);
 flip("auto", "Start the next part by itself", () => state.pomodoro.plan.auto, (auto) => act("pomodoro:plan", { auto }));
+flip("updates", "Update by itself", () => state.settings.updates, (updates) => act("settings", { updates }), "Looks for a new version a few times a day and installs it when Panes next closes.");
+{
+  const el = row(`<span></span><button class="go">Check now</button><small role="status"></small>`);
+  const [name, button, note] = el.children;
+  button.onclick = () => act("update:check");
+  redraw.push(() => {
+    const u = state.update;
+    setText(name, `Version ${state.version}`);
+    setText(note, { off: "Updates work in the installed Windows app.", idle: "", checking: "Looking for a new version", current: "This is the newest version.", getting: `Getting version ${u.version}: ${u.percent}%`, ready: `Version ${u.version} is ready.`, problem: "Could not get an update. Try again later." }[u.state]);
+    button.disabled = ["off", "checking", "getting", "ready"].includes(u.state);
+  });
+  const ready = document.getElementById("ready");
+  let shown;
+  redraw.push(() => {
+    const v = state.update.state === "ready" ? state.update.version : "";
+    if (v === shown) return;
+    shown = v;
+    ready.replaceChildren(...(v ? [h(`<p><b></b> Restarting takes a few seconds. Your widgets and to-dos stay as they are.</p>`), h(`<button>Restart and update</button>`)] : []));
+    if (!v) return;
+    ready.querySelector("b").textContent = `Panes ${v} is ready.`;
+    ready.querySelector("button").onclick = () => act("update:install");
+  });
+}
 if (state.shortcut) row(`<span>Bring widgets to the front</span><kbd>${state.shortcut}</kbd>`);
 
 const use = (s) => {

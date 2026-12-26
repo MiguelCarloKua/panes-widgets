@@ -1,5 +1,6 @@
 # Builds the Windows installer on a real Windows computer, installs it and checks the widgets.
-# Download the installer from the finished run. Publishing a release named v… also attaches it there.
+# Download the installer from the finished run. Publishing a release tagged v… also attaches it there,
+# and Panes on people's computers then updates itself from it.
 name: Windows app
 
 on:
@@ -15,7 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,11 +24,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: The tag must be the version in package.json
+        if: github.event_name == 'release'
+        shell: bash
+        run: test "$TAG" = "v$(node -p "require('./package.json').version")"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
       - run: npm ci --no-fund --no-audit
       - run: npm test
       - run: npm run windows
       - name: Install it and check the widgets
         run: node tests/check-windows.mjs
+        timeout-minutes: 6
+      - name: Build a newer one, only for the next check
+        run: npm run windows -- -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next
+      - name: Update from inside the app
+        run: node tests/check-update.mjs
         timeout-minutes: 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -35,6 +47,13 @@ jobs:
           name: Panes-Setup
           path: dist/Panes-Setup-*.exe
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: For-updates
+          path: |
+            dist/Panes-Setup-*.blockmap
+            dist/latest.yml
+          retention-days: 7
 
   attach:
     if: github.event_name == 'release'
@@ -46,7 +65,10 @@ jobs:
     steps:
       - run: |
           gh run download "$RUN" --repo "$REPO" --name Panes-Setup --dir out
-          gh release upload "$TAG" out/*.exe --repo "$REPO" --clobber
+          gh run download "$RUN" --repo "$REPO" --name For-updates --dir out
+          # latest.yml goes last: it is what tells people's apps that the rest is there.
+          gh release upload "$TAG" out/*.exe out/*.blockmap --repo "$REPO" --clobber
+          gh release upload "$TAG" out/latest.yml --repo "$REPO" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

@@ -7,7 +7,7 @@ const START = () => ({
   widgets: [],
   todos: [],
   pomodoro: pomodoro.fresh(),
-  settings: { look: "auto", glass: "clear", units: "c", hours: "auto", sound: true, startup: false, snap: true, city: null },
+  settings: { look: "auto", glass: "clear", units: "c", hours: "auto", sound: true, startup: false, snap: true, updates: true, city: null },
 });
 
 function open(folder) {
