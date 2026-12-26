@@ -8,6 +8,7 @@ const TYPES = {
   pomodoro: { name: "Pomodoro", size: "wide", min: [160, 160] },
   buddy: { name: "Pip", size: "wide", min: [160, 160] },
   computer: { name: "Computer", size: "small", min: [160, 160] },
+  news: { name: "News", size: "large", min: [170, 160] },
 };
 const SIZES = { small: [170, 170], wide: [356, 170], tall: [170, 356], large: [356, 356] };
 /** Room around the glass for its shadow. The window is this much larger on each side. */
@@ -164,19 +165,22 @@ function readTime(typed, now) {
 }
 
 // ---------- Pip, who asks one small thing at a time
+/** Widgets that show the same. Two computer widgets may well show different things. */
+const alike = (w) => `${w.type}|${w.show?.join() ?? ""}`;
 /** What Pip says and which buttons are under it. `put` holds what was waved away for now. */
 function buddy(data, now, put = {}) {
   const open = data.todos.filter((t) => !t.done);
   const today = open.filter((t) => t.when === "today"), unsorted = open.filter((t) => !t.when);
   const cut = (t) => (t.length > 60 ? `${t.slice(0, 58).trim()}…` : t);
   const p = data.pomodoro, hour = new Date(now).getHours();
-  const twice = Object.entries(data.widgets.reduce((n, w) => ({ ...n, [w.type]: (n[w.type] ?? 0) + 1 }), {})).find(([, n]) => n > 2);
+  const twice = Object.entries(data.widgets.reduce((n, w) => ({ ...n, [alike(w)]: (n[alike(w)] ?? 0) + 1 }), {})).find(([, n]) => n > 2);
+  const kind = TYPES[twice?.[0].split("|")[0]]?.name;
   if (p.endsAt && p.mode === "focus") {
     const t = data.todos.find((x) => x.id === p.task);
     return { mood: "focus", say: t ? `Shh. We are on "${cut(t.text)}".` : "Shh. Focus time.", buttons: t && !t.done ? [["I finished it", "todo:toggle", t.id]] : [] };
   }
   if (p.endsAt) return { mood: "happy", say: "Break time. Stand up and stretch a little.", buttons: [] };
-  if (twice && !put.twice) return { mood: "think", say: `You have ${twice[1]} ${TYPES[twice[0]].name.toLowerCase()} widgets. Shall I keep just one?`, buttons: [["Keep one", "buddy:one", twice[0]], ["Keep all", "buddy:later", "twice"]] };
+  if (twice && !put.twice) return { mood: "think", say: `You have ${twice[1]} ${kind === "Pip" ? kind : kind.toLowerCase()} widgets. Shall I keep just one?`, buttons: [["Keep one", "buddy:one", twice[0]], ["Keep all", "buddy:later", "twice"]] };
   if (unsorted.length && !put.sort) return { mood: "think", say: `Is "${cut(unsorted[0].text)}" for today?`, note: unsorted.length > 1 ? `${unsorted.length} to sort` : "", buttons: [["Today", "buddy:sort", { id: unsorted[0].id, when: "today" }], ["Later", "buddy:sort", { id: unsorted[0].id, when: "later" }], ["Not needed", "todo:remove", unsorted[0].id]] };
   const next = today.filter((t) => t.id !== put.next)[0] ?? today[0];
   if (next) return { mood: "happy", say: `Next up: ${cut(next.text)}`, note: `${today.length} left today`, buttons: [["Focus on it", "buddy:focus", next.id], ["Done", "todo:toggle", next.id], ...(today.length > 1 ? [["Another", "buddy:next", next.id]] : [])] };
@@ -189,7 +193,18 @@ function buddy(data, now, put = {}) {
 /** "Milk, call mum and pay rent" is three things when commas or lines split them. */
 const split = (text) => text.split(/[\n;,]+/).map((t) => t.replace(/^\s*(?:and |then |[-*•]\s*)/i, "").trim()).filter(Boolean).slice(0, 20);
 
+// ---------- what a computer widget shows. null is everything.
+const PARTS = { cpu: "CPU", gpu: "GPU", memory: "Memory", disk: "Disk", network: "Network", battery: "This computer's battery", devices: "All wireless batteries" };
+const isPart = (k) => typeof k === "string" && (Object.hasOwn(PARTS, k) || /^dev:[\w-]{1,60}$/.test(k));
+const showList = (list) => {
+  const good = Array.isArray(list) ? [...new Set(list.filter(isPart))].slice(0, 20) : [];
+  return good.length ? good : null;
+};
+const toggleShow = (show, k) => showList(show?.includes(k) ? show.filter((x) => x !== k) : [...(show ?? []), k]);
+
 // ---------- looks
+/** A font's name, or null for the one Panes comes with. */
+const font = (v) => (typeof v === "string" && /^[\p{L}\p{N}][\p{L}\p{N} .&_'()+-]{0,78}$/u.test(v) ? v : null);
 const HEX = /^#[0-9a-f]{6}$/i;
 const STYLE = { surface: "liquid", ink: "auto", paint: null, accent: null };
 /** Keeps only what is a proper look. Used for what pages send and for what was saved. */
@@ -204,17 +219,66 @@ function style(s) {
 }
 
 // ---------- places on the screen. Everything here is the glass, without the room for its shadow.
+const nearest = (from, to, reach) => to.map((t) => t - from).filter((d) => Math.abs(d) <= reach).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+/** Side by side, or close to it, along one direction. */
+const beside = (a, size, b, other, gap, reach) => a < b + other + gap + reach && b < a + size + gap + reach;
+/** Places along one direction where a panel has the same space around it as its neighbours have. */
+function even(size, line) {
+  const row = [...line].sort((a, b) => a[0] - b[0]), out = [];
+  for (let i = 1; i < row.length; i++) {
+    const [a, wide] = row[i - 1], [b, next] = row[i], space = b - a - wide;
+    // In the middle of the two, or carrying their spacing on at either end.
+    if (space >= size) out.push(a + wide + (space - size) / 2);
+    if (space > 0) out.push(b + next + space, a - space - size);
+  }
+  return out;
+}
 /** Pulls a panel to the edges of the screen and of nearby panels, keeping an even gap. */
-function snap(box, others, area, gap = GAP, reach = 12) {
-  const best = (from, to) => to.map((t) => t - from).filter((d) => Math.abs(d) <= reach).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
-  const near = (a, b, size, other) => a < b + other + gap + reach && b < a + size + gap + reach;
+function snap(box, others, area, gap = GAP, reach = 14) {
   const xs = [area.x + gap, area.x + area.width - gap - box.width];
   const ys = [area.y + gap, area.y + area.height - gap - box.height];
+  const row = others.filter((o) => box.y < o.y + o.height && o.y < box.y + box.height), column = others.filter((o) => box.x < o.x + o.width && o.x < box.x + box.width);
   for (const o of others) {
-    if (near(box.y, o.y, box.height, o.height)) xs.push(o.x + o.width + gap, o.x - gap - box.width, o.x, o.x + o.width - box.width);
-    if (near(box.x, o.x, box.width, o.width)) ys.push(o.y + o.height + gap, o.y - gap - box.height, o.y, o.y + o.height - box.height);
+    if (beside(box.y, box.height, o.y, o.height, gap, reach)) xs.push(o.x + o.width + gap, o.x - gap - box.width, o.x, o.x + o.width - box.width);
+    if (beside(box.x, box.width, o.x, o.width, gap, reach)) ys.push(o.y + o.height + gap, o.y - gap - box.height, o.y, o.y + o.height - box.height);
   }
-  return { ...box, x: box.x + (best(box.x, xs) ?? 0), y: box.y + (best(box.y, ys) ?? 0) };
+  const dx = nearest(box.x, xs, reach) ?? nearest(box.x, even(box.width, row.map((o) => [o.x, o.width])), reach) ?? 0;
+  const dy = nearest(box.y, ys, reach) ?? nearest(box.y, even(box.height, column.map((o) => [o.y, o.height])), reach) ?? 0;
+  return { ...box, x: Math.round(box.x + dx), y: Math.round(box.y + dy) };
+}
+/** Where a panel comes to rest: snapped, and moved to the closest free place when it was dropped on another. */
+function settle(box, others, area, gap = GAP) {
+  const at = snap(box, others, area, gap);
+  const free = (b) => !hits(b.x, b.y, b.width, b.height, others, 0);
+  if (free(at)) return at;
+  const xs = [at.x, area.x + gap, area.x + area.width - gap - box.width], ys = [at.y, area.y + gap, area.y + area.height - gap - box.height];
+  for (const o of others) {
+    xs.push(o.x + o.width + gap, o.x - gap - box.width, o.x);
+    ys.push(o.y + o.height + gap, o.y - gap - box.height, o.y);
+  }
+  // In line with something is worth going a little further for.
+  const lined = (b) => others.some((o) => b.x === o.x || b.y === o.y);
+  const far = (b) => Math.hypot(b.x - box.x, b.y - box.y) + (lined(b) ? 0 : 60);
+  const inside = (b) => b.x >= area.x && b.y >= area.y && b.x + b.width <= area.x + area.width && b.y + b.height <= area.y + area.height;
+  const best = xs.flatMap((x) => ys.map((y) => ({ ...at, x, y }))).filter((b) => inside(b) && !hits(b.x, b.y, b.width, b.height, others, gap)).sort((a, b) => far(a) - far(b))[0];
+  return best ?? at;
+}
+/** The edges that are pulled stop in line with other panels, or an even gap before them. */
+function snapEdges(box, side, others, area, gap = GAP, reach = 9) {
+  const out = { ...box };
+  const near = (o) => [beside(box.y, box.height, o.y, o.height, gap, 0), beside(box.x, box.width, o.x, o.width, gap, 0)];
+  const lines = (start, size, i) => [area[start] + gap, area[start] + area[size] - gap, ...others.flatMap((o) => [o[start], o[start] + o[size], ...(near(o)[i] ? [o[start] - gap, o[start] + o[size] + gap] : [])])];
+  const pullTo = (start, size, low, high, i) => {
+    if (side.includes(high)) out[size] += nearest(out[start] + out[size], lines(start, size, i), reach) ?? 0;
+    if (side.includes(low)) {
+      const d = nearest(out[start], lines(start, size, i), reach) ?? 0;
+      out[start] += d;
+      out[size] -= d;
+    }
+  };
+  pullTo("x", "width", "w", "e", 0);
+  pullTo("y", "height", "n", "s", 1);
+  return out;
 }
 
 const hits = (x, y, width, height, others, gap) => others.some((o) => x < o.x + o.width + gap && o.x < x + width + gap && y < o.y + o.height + gap && o.y < y + height + gap);
@@ -280,4 +344,4 @@ function readWeather(raw) {
   };
 }
 
-module.exports = { TYPES, SIZES, EDGE, GAP, EVERY, again, due, readTime, buddy, split, style, STYLE, tidy, clamp, timer, pomodoro, PLAN, dayOf, todos, snap, pull, findSpot, keepOnScreen, placeWallpaper, sky, readWeather, MIN };
+module.exports = { alike, font, PARTS, showList, toggleShow, TYPES, SIZES, EDGE, GAP, EVERY, again, due, readTime, buddy, split, style, STYLE, tidy, clamp, timer, pomodoro, PLAN, dayOf, todos, snap, settle, snapEdges, pull, findSpot, keepOnScreen, placeWallpaper, sky, readWeather, MIN };

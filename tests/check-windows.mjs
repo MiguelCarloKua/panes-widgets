@@ -71,6 +71,16 @@ if (add && first) {
   }
   // The forecast has a daily limit for each address, and this one is shared with strangers.
   console.log(/°/.test(seen) ? "ok " : "note", `real forecast: ${seen}`);
+  // Every news site is tried. One that is down today is worth knowing, but is not our fault.
+  await add.run("panes.act('widget:add', 'news')");
+  const all = await add.run("panes.start().then((s) => { const on = Object.keys(s.state.feeds); return panes.act('news:choose', { on }).then(() => on.length); })");
+  let paper = null;
+  for (let i = 0; i < 30 && !(paper?.failed && paper.froms > 1); i++) {
+    await wait(1000);
+    paper = await add.run("panes.start().then(({ news: n }) => n?.stories && { count: n.stories.length, pictures: n.stories.filter((s) => s.image).length, failed: n.failed, froms: new Set(n.stories.map((s) => s.from)).size, first: n.stories[0].title })");
+  }
+  need(`news from ${all} sites: ${JSON.stringify(paper)}`, paper?.count > 5 && paper.failed.length < all / 2);
+  await add.run("panes.start().then((s) => panes.act('widget:remove', s.state.widgets.find((w) => w.type === 'news').id))");
   await add.run("panes.act('widget:add', 'timer')");
   await wait(2500);
   await add.run("window.close()");

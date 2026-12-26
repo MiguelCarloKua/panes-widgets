@@ -54,6 +54,16 @@ test("a panel settles beside its neighbour and at the screen edge", () => {
   assert.deepEqual(L.snap(box(1744, 20), [], area), box(1734, 16));
   assert.deepEqual(L.snap(box(600, 500), [box(6, 100)], area), box(600, 500), "nothing near, nothing moves");
 });
+test("dragging keeps even spaces", () => {
+  // Between two that are far apart, it goes to the middle. After two with a wide space, it keeps that space.
+  assert.equal(L.snap(box(505, 300), [box(100, 300), box(900, 300)], area).x, 500);
+  assert.equal(L.snap(box(745, 300), [box(100, 300), box(320 + 100, 300)], area).x, 740);
+  assert.deepEqual(L.settle(box(112, 350), [box(100, 300)], area), box(100, 486), "never left on top of another");
+  const tight = L.settle(box(300, 310), [box(100, 300), box(472, 300)], area);
+  assert.deepEqual(tight, box(286, 300));
+  assert.deepEqual(L.snapEdges(box(100, 300, 265, 170), "e", [box(388, 300)], area), box(100, 300, 272, 170));
+  assert.deepEqual(L.snapEdges(box(100, 300, 265, 170), "s", [box(388, 100, 170, 375)], area), box(100, 300, 265, 175));
+});
 test("new panels do not land on others", () => {
   const put = [];
   for (let i = 0; i < 12; i++) put.push({ ...L.findSpot([356, 170], put, area), width: 356, height: 170 });

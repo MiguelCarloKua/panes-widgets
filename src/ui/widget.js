@@ -1,12 +1,12 @@
 import { glass } from "./glass.js";
-import { h, ICON, sky, ring, fill, short, setText } from "./draw.js";
+import { h, ICON, sky, ring, fill, short, setText, setFont, partName } from "./draw.js";
 import { pip } from "./pip.js";
 
 const { panes } = window;
 const view = document.getElementById("view");
 const panel = document.getElementById("panel");
 const act = (name, data) => panes.act(name, data).catch((e) => console.error(e));
-let state, weather, health, me, shown;
+let state, weather, health, headlines, me, shown;
 
 const hour12 = () => (state.settings.hours === "auto" ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 : state.settings.hours === "12");
 const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: hour12() });
@@ -335,40 +335,167 @@ const KINDS = {
   },
 
   computer() {
-    const el = h(`<div class="fit computer"><div class="dials"></div><div class="lines"></div><p class="hint" hidden></p></div>`);
+    const el = h(`<div class="fit computer"></div>`);
     view.replaceChildren(el);
     const past = {};
+    let made = "", at = 0;
     const size = (n) => (n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1000)} KB`);
-    const dials = el.querySelector(".dials"), lines = el.querySelector(".lines"), hint = el.querySelector(".hint");
-    let made = "";
+    const cell = (d) => ({ key: `dev:${d.id}`, name: d.name, icon: ICON[d.kind] ?? ICON.other, bolt: d.charging, v: d.percent ?? d.rough, unit: "%", said: d.word, sub: d.word ?? `${d.percent}%`, note: d.charging ? "Charging" : "Battery left", tone: "cell" });
+    /** Everything this computer tells, by name. */
+    const parts = (x) => {
+      const all = {
+        cpu: { name: "CPU", v: x.cpu, unit: "%", sub: x.cpuTemp !== null ? degrees(x.cpuTemp) : "", hot: x.cpuTemp > 90 ? 2 : x.cpuTemp > 80 ? 1 : 0, note: x.cpuName.replace(/\((?:R|TM)\)|\bCPU\b|\d+-Core Processor|@.*$/g, "").replace(/\s+/g, " ").trim(), line: true },
+        gpu: x.gpu === null && x.gpuTemp === null ? null : { name: "GPU", v: x.gpu, unit: "%", sub: x.gpuTemp !== null ? degrees(x.gpuTemp) : "", hot: x.gpuTemp > 90 ? 2 : x.gpuTemp > 80 ? 1 : 0, note: x.gpuName ?? "", line: true },
+        memory: { name: "Memory", v: (100 * x.used) / x.memory, unit: "%", sub: size(x.used), note: `of ${size(x.memory)}`, line: true },
+        disk: x.disk && { name: "Disk", v: 100 - (100 * x.disk.free) / x.disk.total, unit: "%", sub: `${size(x.disk.free)} free`, note: `of ${size(x.disk.total)}`, high: [88, 95] },
+        network: x.down === null ? null : { name: "Network", v: null, big: `${size(x.down)}/s`, sub: `${size(x.up)}/s up`, note: "down", line: true, raw: x.down },
+        battery: x.battery && { name: "This computer", icon: ICON.laptop, bolt: x.battery.charging, v: x.battery.percent, unit: "%", sub: `${x.battery.percent}%`, note: x.battery.charging ? "Plugged in" : "Battery left", tone: "cell" },
+      };
+      for (const [k, p] of Object.entries(all)) if (p) p.key = k;
+      return all;
+    };
+    const chosen = (x) => {
+      const all = parts(x), here = x.devices.map(cell);
+      if (!me.show) return [all.cpu, all.gpu, all.memory, all.disk].filter(Boolean);
+      const out = me.show.flatMap((k) => {
+        if (k === "devices") return here.length ? here : [];
+        if (!k.startsWith("dev:")) return all[k] ?? { key: k, name: state.parts[k], v: null, sub: "Not available", off: true };
+        const known = state.devices[k.slice(4)];
+        return here.find((d) => d.key === k) ?? { key: k, name: known?.name ?? "Device", icon: ICON[known?.kind] ?? ICON.other, v: null, sub: "Not connected", note: "Turn it on to see its battery", off: true, tone: "cell" };
+      });
+      return [...new Map(out.map((p) => [p.key, p])).values()];
+    };
+    const level = (p) => (p.tone === "cell" ? (p.v === null ? "" : p.v <= 15 && !p.bolt ? "high" : p.v <= 30 && !p.bolt ? "warm" : "") : p.hot === 2 || p.v > (p.high?.[1] ?? 92) ? "high" : p.hot === 1 || p.v > (p.high?.[0] ?? 78) ? "warm" : "");
+    const GRAPH = `<svg class="past" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="top"/></svg>`;
+    const graph = (d, p) => {
+      const line = past[p.key], svg = d.querySelector(".past");
+      if (!line || !svg) return;
+      const most = p.raw === undefined ? 100 : Math.max(50_000, ...line);
+      const dots = line.map((y, i) => `${((i + 60 - line.length) * 100) / 59} ${(23 - (y * 22) / most).toFixed(1)}`);
+      svg.querySelector(".top").setAttribute("d", `M${dots.join("L")}`);
+      svg.querySelector(".area").setAttribute("d", `M${dots.join("L")}L100 24L${dots[0].split(" ")[0]} 24Z`);
+    };
     return {
       draw() {
         const x = health;
         if (!x) return;
-        const all = [["CPU", x.cpu, x.cpuTemp], x.gpu !== null || x.gpuTemp !== null ? ["GPU", x.gpu, x.gpuTemp] : null, ["Memory", (100 * x.used) / x.memory, null, `${size(x.used)}`], x.disk && ["Disk", 100 - (100 * x.disk.free) / x.disk.total, null, `${size(x.disk.free)} free`]].filter(Boolean);
-        const key = all.map((a) => a[0]).join();
+        const list = chosen(x);
+        // Only new numbers move the lines on.
+        if (x.at !== at && !x.only) {
+          at = x.at;
+          for (const p of Object.values(parts(x))) if (p?.line) {
+            (past[p.key] ??= []).push(p.raw ?? p.v ?? 0);
+            if (past[p.key].length > 60) past[p.key].shift();
+          }
+        }
+        const one = list.length === 1 && me.show;
+        const key = `${one ? "one " : ""}${list.map((p) => p.key + p.off).join()}`;
         if (key !== made) {
           made = key;
-          dials.innerHTML = all.map(([n]) => `<div class="dial" data-n="${n}"><div class="ring">${ring}<div class="in"><b></b></div></div><p><b>${n}</b><span></span></p><svg class="past" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="top"/></svg></div>`).join("");
+          el.classList.toggle("single", !!one);
+          el.dataset.many = list.length;
+          if (!list.length) el.innerHTML = `<div class="nobody">${ICON.mouse}<b>No batteries found</b><span>Bluetooth devices, Xbox controllers and Logitech show up here once they are on.</span></div>`;
+          else if (one) el.innerHTML = `<div class="ring">${ring}<div class="in"><i></i><b></b></div></div><div class="facts"><h1></h1><p></p><span></span></div>${GRAPH}`;
+          else el.innerHTML = `<div class="dials">${list.map((p) => `<div class="dial" data-n="${p.key}"><div class="ring">${ring}<div class="in"><b></b></div></div><p><b></b><span></span></p>${GRAPH}</div>`).join("")}</div>${me.show ? "" : `<div class="lines"></div><p class="hint" hidden></p>`}`;
         }
-        for (const [n, v, temp, more] of all) {
-          const d = dials.querySelector(`[data-n="${n}"]`);
-          fill(d, (v ?? 0) / 100);
-          setText(d.querySelector(".in b"), v === null ? "?" : String(Math.round(v)));
-          setText(d.querySelector("p span"), temp !== null ? degrees(temp) : (more ?? ""));
-          d.dataset.level = v > (n === "Disk" ? 95 : 92) || temp > 90 ? "high" : v > (n === "Disk" ? 88 : 78) || temp > 80 ? "warm" : "";
-          const line = (past[n] ??= []);
-          line.push(v ?? 0);
-          if (line.length > 60) line.shift();
-          const at = line.map((y, i) => `${((i + 60 - line.length) * 100) / 59} ${(23 - y * 0.22).toFixed(1)}`);
-          d.querySelector(".top").setAttribute("d", `M${at.join("L")}`);
-          d.querySelector(".area").setAttribute("d", `M${at.join("L")}L100 24L${at[0].split(" ")[0]} 24Z`);
+        if (!list.length) return;
+        const number = (p) => (p.said ? p.said : p.v === null ? (p.big ? "" : "?") : String(Math.round(p.v)));
+        if (one) {
+          const p = list[0], ringed = p.key !== "network";
+          el.dataset.n = p.key;
+          el.dataset.tone = p.tone ?? "";
+          el.dataset.level = level(p);
+          el.toggleAttribute("data-off", !!p.off);
+          el.querySelector(".ring").hidden = !ringed;
+          el.querySelector(".past").toggleAttribute("data-none", !p.line);
+          fill(el, (p.v ?? 0) / 100);
+          const icon = p.icon ? (p.bolt ? ICON.bolt : p.icon) : "", i = el.querySelector(".in i");
+          if (i.dataset.p !== icon) (i.dataset.p = icon, i.innerHTML = icon);
+          el.querySelector(".in b").classList.toggle("word", !!p.said);
+          el.querySelector(".in b").innerHTML = p.off ? "" : p.said ? p.said : `${number(p)}<small>%</small>`;
+          setText(el.querySelector("h1"), p.name);
+          setText(el.querySelector(".facts p"), p.big ? `${p.big} ${p.note}` : p.tone === "cell" && !p.off ? p.note : p.sub);
+          setText(el.querySelector(".facts span"), p.big ? p.sub : p.tone === "cell" && !p.off ? "" : p.note ?? "");
+          graph(el, p);
+          return;
         }
-        const rows = [x.down !== null && ["Network", `${size(x.down)}/s down, ${size(x.up)}/s up`], x.battery && ["Battery", `${x.battery.percent}%${x.battery.charging ? ", plugged in" : ""}`], Number.isFinite(x.zone) && x.cpuTemp === null && ["Main board", degrees(x.zone)]].filter(Boolean);
-        lines.innerHTML = rows.map(() => "<p><span></span><b></b></p>").join("");
+        for (const p of list) {
+          const d = el.querySelector(`[data-n="${p.key}"]`), b = d.querySelector(".in b"), icon = p.icon ? (p.bolt ? ICON.bolt : p.icon) : "";
+          fill(d, (p.v ?? 0) / 100);
+          if (icon) {
+            if (b.dataset.p !== icon) (b.dataset.p = icon, b.innerHTML = icon);
+          } else setText(b, p.big ? "" : number(p));
+          setText(d.querySelector("p b"), p.name);
+          setText(d.querySelector("p span"), p.big ?? p.sub);
+          d.dataset.level = level(p);
+          d.dataset.tone = p.tone ?? "";
+          d.toggleAttribute("data-off", !!p.off);
+          d.querySelector(".past").toggleAttribute("data-none", !p.line);
+          graph(d, p);
+        }
+        const lines = el.querySelector(".lines"), hint = el.querySelector(".hint");
+        if (!lines) return;
+        const rows = [x.down !== null && ["Network", `${size(x.down)}/s down, ${size(x.up)}/s up`], x.battery && ["Battery", `${x.battery.percent}%${x.battery.charging ? ", plugged in" : ""}`], ...x.devices.map((d) => [d.name, `${d.word ?? `${d.percent}%`}${d.charging ? ", charging" : ""}`]), Number.isFinite(x.zone) && x.cpuTemp === null && ["Main board", degrees(x.zone)]].filter(Boolean);
+        if (lines.children.length !== rows.length) lines.innerHTML = rows.map(() => "<p><span></span><b></b></p>").join("");
         rows.forEach(([a, b], i) => (setText(lines.children[i].firstChild, a), setText(lines.children[i].lastChild, b)));
-        hint.hidden = x.cpuTemp !== null;
+        hint.hidden = x.cpuTemp !== null || rows.length > 3;
         setText(hint, "For the CPU temperature, keep Core Temp or LibreHardwareMonitor open.");
+      },
+    };
+  },
+
+  news() {
+    const el = h(`<div class="fit news"><header><span>News</span><button class="next" aria-label="Next story">${ICON.next}</button></header><div class="stories"></div></div>`);
+    view.replaceChildren(el);
+    const box = el.querySelector(".stories"), next = el.querySelector(".next");
+    let first = 0, turned = Date.now(), shownAt = null;
+    const ago = (at) => {
+      const m = Math.max(0, Math.round((Date.now() - at) / 60_000));
+      return !at ? "" : m < 1 ? "now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+    };
+    const small = () => innerHeight < 232;
+    const message = (text, button, job) => {
+      const m = h(`<div class="nothing"><p>${text}</p>${button ? `<button class="drop">${button}</button>` : ""}</div>`);
+      m.querySelector("button")?.addEventListener("click", job);
+      box.replaceChildren(m);
+    };
+    const draw = () => {
+      next.hidden = !headlines?.stories?.length;
+      if (!state.settings.news.on.length && !state.settings.news.own.length) return message("Choose what you like to read.", "Choose news", () => act("gallery:open", "settings:news"));
+      if (headlines?.problem) return message("The news could not be loaded. It tries again every 15 minutes.");
+      if (!headlines) return message("Loading the news");
+      if (headlines.at !== shownAt) (first = 0, shownAt = headlines.at);
+      const all = headlines.stories, some = [...all.slice(first), ...all.slice(0, first)];
+      const keep = box.scrollTop;
+      // The big one is the first that has a picture, so the top never looks empty.
+      const lead = small() ? 0 : Math.max(0, some.slice(0, 4).findIndex((s) => s.image));
+      box.replaceChildren(...[some[lead], ...some.filter((_, i) => i !== lead)].map((s, i) => {
+        const b = h(`<button class="story ${i ? "" : "lead"}">${s.image ? `<img alt="">` : ""}<div><b></b><span></span></div></button>`);
+        if (s.image) b.querySelector("img").src = s.image;
+        setText(b.querySelector("b"), s.title);
+        setText(b.querySelector("span"), [s.from, ago(s.at)].filter(Boolean).join(", "));
+        b.title = s.title;
+        b.onclick = () => act("news:open", s.link);
+        return b;
+      }));
+      box.scrollTop = keep;
+    };
+    const turn = () => {
+      if (!headlines?.stories?.length) return;
+      first = (first + 1) % headlines.stories.length;
+      turned = Date.now();
+      box.scrollTop = 0;
+      draw();
+    };
+    next.onclick = turn;
+    let was = null;
+    return {
+      draw,
+      tick() {
+        // A small one shows one story at a time and moves on by itself, unless the mouse is on it.
+        if (small() && Date.now() - turned > 15_000 && !document.body.matches(":hover")) turn();
+        else if (was !== small()) draw();
+        was = small();
       },
     };
   },
@@ -388,7 +515,7 @@ panel.addEventListener("pointerdown", (e) => {
   const wait = (m) => {
     if (Math.hypot(m.screenX - x, m.screenY - y) < 4) return;
     stop();
-    follow(e, panel, () => {}, () => act("move:step"), () => act("move:end"));
+    follow(e, panel, () => {}, (free) => act("move:step", free), () => act("move:end"));
   };
   const stop = () => (removeEventListener("pointermove", wait), removeEventListener("pointerup", stop));
   act("move:start");
@@ -401,10 +528,11 @@ function follow(e, el, start, step, end) {
   el.setPointerCapture(e.pointerId);
   start();
   let asked = false;
-  el.onpointermove = () => {
+  el.onpointermove = (m) => {
     if (asked) return;
     asked = true;
-    requestAnimationFrame(() => ((asked = false), el.onpointermove && step()));
+    const { altKey } = m;
+    requestAnimationFrame(() => ((asked = false), el.onpointermove && step(altKey)));
   };
   el.onpointerup = el.onpointercancel = el.onlostpointercapture = () => {
     el.onpointermove = el.onpointerup = el.onpointercancel = el.onlostpointercapture = null;
@@ -413,7 +541,7 @@ function follow(e, el, start, step, end) {
 }
 for (const side of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
   const edge = document.body.appendChild(h(`<div class="edge ${side}"></div>`));
-  edge.onpointerdown = (e) => !e.button && follow(e, edge, () => act("size:start", side), () => act("size:move"), () => act("size:end"));
+  edge.onpointerdown = (e) => !e.button && follow(e, edge, () => act("size:start", side), (free) => act("size:move", free), () => act("size:end"));
   edge.ondblclick = () => act("widget:cycle");
 }
 
@@ -443,7 +571,8 @@ function use(next) {
   pin.setAttribute("aria-pressed", me.pinned);
   pin.title = me.pinned ? "Let other windows cover it" : "Keep on top of other windows";
   pane.style(me.style ?? state.settings.style);
-  const kind = state.types[me.type].name;
+  setFont(state.settings.font);
+  const kind = me.show?.length === 1 ? partName(state, me.show[0]) : state.types[me.type].name;
   away.setAttribute("aria-label", `Remove ${kind}`);
   shown.draw?.();
   shown.tick?.();
@@ -452,11 +581,13 @@ panes.on("state", use);
 panes.on("place", pane.place);
 panes.on("wallpaper", pane.walls);
 panes.on("chime", chime);
+panes.on("news", (n) => ((headlines = n), me?.type === "news" && shown.draw()));
 panes.on("health", (x) => ((health = x), me?.type === "computer" && shown.draw()));
 panes.on("weather", (w) => ((weather = w), me?.type === "weather" && shown.draw()));
 const first = await panes.start();
 weather = first.weather;
 health = first.health;
+headlines = first.news;
 pane.walls(first.walls);
 use(first.state);
 (function beat() {

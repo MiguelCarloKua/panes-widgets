@@ -32,6 +32,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
       - run: npm ci --no-fund --no-audit
       - run: npm test
+      - run: node tests/check-batteries.mjs
       - run: npm run windows
       - name: Install it and check the widgets
         run: node tests/check-windows.mjs

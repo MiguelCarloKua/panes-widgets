@@ -4,6 +4,6 @@ contextBridge.exposeInMainWorld("panes", {
   start: () => ipcRenderer.invoke("start"),
   act: (name, data) => ipcRenderer.invoke("act", name, data),
   on: (name, job) => {
-    if (["state", "place", "wallpaper", "weather", "chime", "health", "part"].includes(name)) ipcRenderer.on(name, (_, data) => job(data));
+    if (["state", "place", "wallpaper", "weather", "chime", "health", "news", "part"].includes(name)) ipcRenderer.on(name, (_, data) => job(data));
   },
 });

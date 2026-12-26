@@ -1,21 +1,27 @@
 # Panes
 
-Glass widgets for the Windows desktop: clock, flip clock, weather, to-do, timer, pomodoro, computer and Pip.
+Glass widgets for the Windows desktop: clock, flip clock, weather, to-do, timer, pomodoro, news, computer, batteries and Pip.
 
 Each widget shows what is really behind it, bent at the edges like a thick lens. That includes moving wallpapers from apps such as Wallpaper Engine and Lively.
 
 ## Using it
 
-- **Move:** drag the glass. Widgets settle beside each other and along the screen edge
+- **Move:** drag the glass. Widgets line up and keep the same gap while you drag. Hold Alt to place one freely
 - **Resize:** pull any edge or corner. Double-click a corner to go through the set sizes
 - **Remove:** the cross at the top left, or right-click
 - **Pin:** the pin at the top right keeps a widget above other windows
-- **Look:** right-click, then **Change its look**. Liquid glass, frosted glass or solid, with a colour or gradient, for one widget or all of them
+- **Look:** right-click, then **Change its look**. Liquid glass, frosted glass or solid, with a colour or gradient, for one widget or all of them. The font is changed there too
+- **Computer and batteries:** right-click, then **Show**, to watch everything, one thing, or any mix
+- **News:** choose the sites in Settings, or add the address of any RSS feed
 - **Reminders:** type a time with a to-do, such as `Pay rent Friday 9am` or `Drink water every hour`, or use its bell
 - **Pip:** tell it everything on your mind, split by commas. It asks what is for today, then offers one thing at a time. It also lines up the widgets
 - **To-do:** double-click a line to change it, drag to reorder. Alt + arrow keys also move it
 - **Timer:** turn the mouse wheel over the time to change it
 - Ctrl + Alt + W or the tray icon brings all widgets to the front
+
+## Batteries of wireless things
+
+Shown for Bluetooth devices that tell Windows their battery, Xbox controllers (only empty, low, medium or full), and Logitech devices on their USB receiver. Other makers' USB receivers use languages of their own and are not read yet.
 
 ## Temperatures
 
@@ -45,7 +51,7 @@ Installed copies look for the newest release a few times a day, download only th
 
 ## Good to know
 
-- Everything you write stays in one file on your computer. Only the chosen city is sent, to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use
+- Everything you write stays in one file on your computer. The chosen city is sent to [Open-Meteo](https://open-meteo.com), which is free for non-commercial use. News comes straight from the sites you choose
 - A moving wallpaper is looked at every three seconds, and not while a window fills the screen
 - Widgets that are not pinned stay behind your windows, and are there when you show the desktop
-- Inter is used under the SIL Open Font License
+- Inter, Nunito, Fraunces and JetBrains Mono are used under the SIL Open Font License

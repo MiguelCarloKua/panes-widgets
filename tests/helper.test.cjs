@@ -46,7 +46,7 @@ test("Pip sorts what is new, then offers what is next", () => {
   data.todos = L.todos.toggle(data.todos, "a", NOW);
   b = L.buddy(data, NOW);
   assert.equal(b.mood, "cheer");
-  data.widgets = Array(5).fill({ type: "clock" });
+  data.widgets = [...Array(5).fill({ type: "clock" }), ...["cpu", "gpu", "disk"].map((k) => ({ type: "computer", show: [k] }))];
   assert.match(L.buddy(data, NOW).say, /5 clock widgets/);
   assert.doesNotMatch(L.buddy(data, NOW, { twice: true }).say, /clock/);
   assert.deepEqual(L.split("Milk, call mum\n- pay rent; "), ["Milk", "call mum", "pay rent"]);

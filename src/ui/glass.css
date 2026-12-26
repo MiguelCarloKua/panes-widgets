@@ -1,4 +1,7 @@
 @font-face { font-family: "Inter"; src: url(inter.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Nunito"; src: url(nunito.woff2) format("woff2"); font-weight: 200 1000; }
+@font-face { font-family: "JetBrains Mono"; src: url(jetbrains-mono.woff2) format("woff2"); font-weight: 100 800; }
+@font-face { font-family: "Fraunces"; src: url(fraunces.woff2) format("woff2"); font-weight: 100 900; }
 :root { --ink: #fff; --soft: rgb(255 255 255 / .74); --line: rgb(255 255 255 / .14); --fill: rgb(255 255 255 / .13); --fill2: rgb(255 255 255 / .22); --tint: rgb(30 33 44 / .34); --lift: rgb(255 255 255 / .07); --red: #ff6961; --orange: #ffa63d; --green: #4be08d; --blue: #5cb3ff; --shade: 0 1px 2px rgb(0 0 0 / .3); }
 :root[data-ink=dark] { --ink: #14161d; --soft: rgb(20 22 29 / .74); --line: rgb(20 22 29 / .12); --fill: rgb(20 22 29 / .08); --fill2: rgb(20 22 29 / .15); --tint: rgb(255 255 255 / .42); --lift: transparent; --red: #d2281f; --orange: #b45309; --green: #0a7d3e; --blue: #0061c9; --shade: none; }
 :root[data-surface=frosted] { --tint: rgb(30 33 44 / .46); --lift: rgb(255 255 255 / .1); }
@@ -7,7 +10,7 @@
 button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: default; }
 [hidden] { display: none !important; }
-body { font: 500 14px/1.35 Inter, "Segoe UI Variable Text", system-ui, sans-serif; font-optical-sizing: auto; color: var(--ink); -webkit-user-select: none; user-select: none; cursor: default; }
+body { font: 500 14px/1.35 var(--font, Inter), Inter, "Segoe UI Variable Text", system-ui, sans-serif; font-optical-sizing: auto; color: var(--ink); -webkit-user-select: none; user-select: none; cursor: default; }
 :focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
 
 .panel { position: relative; border-radius: 28px; overflow: hidden; isolation: isolate; color: var(--ink); }

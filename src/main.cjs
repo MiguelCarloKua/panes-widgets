@@ -2,9 +2,11 @@ const { app, BrowserWindow, Menu, Notification, Tray, globalShortcut, ipcMain, n
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const batteries = require("./batteries.cjs");
 const desktop = require("./desktop.cjs");
 const live = require("./live.cjs");
 const L = require("./logic.cjs");
+const news = require("./news.cjs");
 const sensors = require("./sensors.cjs");
 const store = require("./store.cjs");
 const update = require("./update.cjs");
@@ -21,6 +23,9 @@ let updates;
 let walls = {};
 let forecast = null;
 let health = null;
+let devices = [];
+let warned = [];
+let headlines = null;
 /** What Pip was told to leave for now. Forgotten when the app closes. */
 let put = {};
 /** id of a widget -> its window */
@@ -41,7 +46,7 @@ const FACES = ["analog", "digital", "flip"];
 const widget = (id) => db.data.widgets.find((w) => w.id === id);
 const windows = () => [...open.values(), gallery].filter((w) => w && !w.isDestroyed());
 const tell = (name, data) => windows().forEach((w) => w.webContents.send(name, data));
-const share = () => ({ ...db.data, version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, every: L.EVERY, shown: L.todos.shown(db.data.todos), pip: L.buddy(db.data, Date.now(), put), shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
+const share = () => ({ ...db.data, version: app.getVersion(), update: updates?.is ?? { state: "off" }, types: L.TYPES, sizes: L.SIZES, every: L.EVERY, parts: L.PARTS, feeds: Object.fromEntries(Object.entries(news.FEEDS).map(([k, [name]]) => [k, name])), shown: L.todos.shown(db.data.todos), pip: L.buddy(db.data, Date.now(), put), shortcut: globalShortcut.isRegistered(KEY) ? "Ctrl + Alt + W" : null });
 function change(what) {
   db.set(what);
   tell("state", share());
@@ -103,11 +108,11 @@ function guard(win) {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
 }
 
-function add(type, face = "analog") {
+function add(type, face = "analog", parts = null) {
   if (!L.TYPES[type] || db.data.widgets.length >= 30) return;
-  const [width, height] = L.SIZES[face === "flip" ? "wide" : L.TYPES[type].size];
+  const [width, height] = L.SIZES[face === "flip" || parts ? "wide" : L.TYPES[type].size];
   const at = L.findSpot([width, height], others(), screen.getPrimaryDisplay().workArea);
-  const w = { id: randomUUID(), type, ...at, w: width, h: height, pinned: false, ...(type === "timer" && { timer: L.timer.fresh() }), ...(type === "clock" && { face: FACES.includes(face) ? face : "analog" }) };
+  const w = { id: randomUUID(), type, ...at, w: width, h: height, pinned: false, ...(type === "timer" && { timer: L.timer.fresh() }), ...(type === "clock" && { face: FACES.includes(face) ? face : "analog" }), ...(type === "computer" && { show: L.showList(parts) }) };
   change({ widgets: [...db.data.widgets, w] });
   show(w);
 }
@@ -133,6 +138,17 @@ function resizeTo(id, name) {
   place(id, { x: right ? now.x + now.width - width : now.x, y: low ? now.y + now.height - height : now.y, width, height });
 }
 
+/** Everything, or any mix of parts and wireless things. */
+function partsMenu(w) {
+  const pick = (key, label) => ({ label, type: "checkbox", checked: !!w.show?.includes(key), click: () => changeWidget(w.id, { show: L.toggleShow(widget(w.id)?.show ?? null, key) }) });
+  const known = Object.entries(db.data.devices);
+  return [
+    { label: "Everything", type: "checkbox", checked: !w.show, click: () => changeWidget(w.id, { show: null }) },
+    { type: "separator" },
+    ...Object.entries(L.PARTS).filter(([k]) => k !== "battery" || health?.battery).map(([k, name]) => pick(k, name)),
+    ...(known.length ? [{ type: "separator" }, ...known.map(([id, d]) => pick(`dev:${id}`, d.name.replaceAll("&", "&&")))] : []),
+  ];
+}
 function menuFor(id) {
   const w = widget(id);
   if (!w) return;
@@ -144,6 +160,8 @@ function menuFor(id) {
     size("Small", "small"), size("Wide", "wide"), size("Tall", "tall"), size("Large", "large"),
     ...(w.type === "clock" ? [{ type: "separator" }, face("Clock face", "analog"), face("Digital", "digital"), face("Flip", "flip")] : []),
     ...(w.type === "todo" && db.data.todos.some((t) => t.done) ? [{ type: "separator" }, { label: "Clear done to-dos", click: ACTIONS["todo:clear"] }] : []),
+    ...(w.type === "computer" ? [{ type: "separator" }, { label: "Show", submenu: partsMenu(w) }] : []),
+    ...(w.type === "news" ? [{ type: "separator" }, { label: "Choose the news", click: () => openGallery("settings:news") }, { label: "Get the latest", click: () => updateNews(true) }] : []),
     { type: "separator" },
     { label: "Change its look", click: () => openGallery(`look:${id}`) },
     { label: "Tidy all widgets", click: tidy },
@@ -178,8 +196,8 @@ function plan() {
   const ends = [db.data.pomodoro.endsAt, ...db.data.widgets.map((w) => w.timer?.endsAt), ...db.data.todos.filter((t) => !t.done || t.every).map((t) => t.at)].filter(Boolean);
   if (ends.length) alarm = setTimeout(ring, Math.min(2 ** 31 - 1, Math.max(0, Math.min(...ends) - now)));
 }
-function notify(title, body) {
-  tell("chime");
+function notify(title, body, sound = true) {
+  if (sound) tell("chime");
   if (!db.data.settings.notify || !Notification.isSupported()) return false;
   const n = new Notification({ title, body, silent: true, icon: path.join(UI, "icon.png") });
   n.on("click", raise);
@@ -294,8 +312,36 @@ const moving = {};
 // ---------- the computer itself
 async function updateHealth() {
   if (!db.data.widgets.some((w) => w.type === "computer")) return;
-  health = await sensors.read().catch((e) => (console.error("[sensors]", e.message), health));
+  const now = await sensors.read().catch((e) => (console.error("[sensors]", e.message), null));
+  if (now) health = { ...now, devices };
+  if (!health) return;
   tell("health", health);
+}
+
+async function updateBatteries() {
+  if (!db.data.widgets.some((w) => w.type === "computer")) return;
+  devices = await batteries.read().catch((e) => (console.error("[batteries]", e.message), devices));
+  const fresh = devices.filter((d) => db.data.devices[d.id]?.name !== d.name);
+  if (fresh.length) change({ devices: Object.fromEntries([...Object.entries(db.data.devices), ...fresh.map((d) => [d.id, { name: d.name, kind: d.kind }])].slice(-30)) });
+  const low = batteries.low(devices, warned);
+  warned = low.warned;
+  if (db.data.settings.lowBattery) for (const d of low.now) notify(`${d.name} is running low`, d.percent === null ? "Time to charge it or change its batteries." : `${d.percent}% left. Time to charge it.`, false);
+  if (health) tell("health", (health = { ...health, at: Date.now(), devices, only: true }));
+}
+
+// ---------- news
+async function updateNews(fresh) {
+  if (!db.data.widgets.some((w) => w.type === "news")) return;
+  if (!fresh && headlines?.at > Date.now() - 14 * 60_000) return;
+  const { news: chosen } = db.data.settings;
+  try {
+    headlines = await news.read(chosen);
+    if (db.data.settings.news !== chosen) return updateNews(true);
+  } catch (e) {
+    console.error("[news]", e.message);
+    headlines = headlines?.stories ? { ...headlines, stale: true } : { problem: true };
+  }
+  tell("news", headlines);
 }
 
 /** Lines all widgets up on the screen each one is on. */
@@ -337,7 +383,7 @@ const ACTIONS = {
     const p = db.data.pomodoro.mode === "focus" ? db.data.pomodoro : L.pomodoro.to(db.data.pomodoro, "focus");
     time({ pomodoro: { ...L.timer.start(p, Date.now()), task: db.data.todos.some((t) => t.id === d) ? d : null } });
   },
-  "buddy:one": (d) => db.data.widgets.filter((w) => w.type === d).slice(1).forEach((w) => remove(w.id)),
+  "buddy:one": (d) => db.data.widgets.filter((w) => L.alike(w) === d).slice(1).forEach((w) => remove(w.id)),
   tidy: () => tidy(),
   "note:test": () => notify("Reminders are on", "This is how Panes will remind you."),
   "todo:toggle": (d) => time({ todos: L.todos.toggle(db.data.todos, d, Date.now()) }),
@@ -354,7 +400,8 @@ const ACTIONS = {
   "timer:reset": (_, w) => w.timer && myTimer(w, L.timer.reset(w.timer)),
   "timer:set": (d, w) => w.timer && myTimer(w, L.timer.set(w.timer, num(d, 1000, 86_400_000))),
   "timer:add": (_, w) => w.timer && myTimer(w, L.timer.add(w.timer, L.MIN)),
-  "widget:add": (d) => (add(d?.type ?? d, d?.face), updateWeather(), updateHealth()),
+  "widget:add": (d) => (add(d?.type ?? d, d?.face, d?.show), updateWeather(), updateHealth().then(updateBatteries), updateNews()),
+  "widget:show": (d) => widget(d?.id)?.type === "computer" && changeWidget(d.id, { show: d.key ? L.toggleShow(widget(d.id).show ?? null, d.key) : null }),
   "widget:remove": (d, w) => remove(w?.id ?? d),
   /** Without an id it is the look of every widget that has none of its own. */
   "style:set": (d) => (d?.id ? changeWidget(d.id, { style: d.style ? L.style(d.style) : undefined }) : change({ settings: { ...db.data.settings, style: L.style(d?.style) } })),
@@ -368,26 +415,34 @@ const ACTIONS = {
   /** `d` is the edge or corner that is held, as on a compass. */
   // Moving is done here and not by Windows, which then keeps every click on the panel for itself.
   "move:start": (_, w) => (sizing = { id: w.id, from: screen.getCursorScreenPoint(), box: boxOf(w) }),
-  "move:step": (_, w) => {
+  /** `free` is while Alt is held: exactly where the mouse is. */
+  "move:step": (free, w) => {
     if (sizing?.id !== w.id) return;
     const at = screen.getCursorScreenPoint();
-    sizing.now = { ...sizing.box, x: sizing.box.x + at.x - sizing.from.x, y: sizing.box.y + at.y - sizing.from.y };
+    const to = { ...sizing.box, x: sizing.box.x + at.x - sizing.from.x, y: sizing.box.y + at.y - sizing.from.y };
+    sizing.free = free === true || !db.data.settings.snap;
+    sizing.raw = to;
+    sizing.now = sizing.free ? to : L.snap(to, others(w.id), screen.getDisplayMatching(to).workArea);
     open.get(w.id)?.setBounds(grow(sizing.now), false);
   },
   "move:end": (_, w) => {
     if (sizing?.id !== w.id) return;
-    const { now } = sizing;
+    const { now, raw, free } = sizing;
     sizing = null;
-    if (now) place(w.id, db.data.settings.snap ? L.snap(now, others(w.id), screen.getDisplayMatching(now).workArea) : now);
+    if (now) place(w.id, free ? now : L.settle(raw, others(w.id), screen.getDisplayMatching(raw).workArea));
   },
   "size:start": (d, w) => {
     const win = open.get(w.id);
     if (win) sizing = { id: w.id, side: /^(n|s)?(e|w)?$/.test(text(d)) ? text(d) || "se" : "se", from: screen.getCursorScreenPoint(), box: boxOf(w) };
   },
-  "size:move": (_, w) => {
+  "size:move": (free, w) => {
     if (sizing?.id !== w.id) return;
     const at = screen.getCursorScreenPoint();
     sizing.now = L.pull(sizing.box, sizing.side, at.x - sizing.from.x, at.y - sizing.from.y, L.TYPES[w.type].min);
+    if (db.data.settings.snap && free !== true) {
+      const { min } = L.TYPES[w.type], to = L.snapEdges(sizing.now, sizing.side, others(w.id), screen.getDisplayMatching(sizing.now).workArea);
+      if (to.width >= min[0] && to.height >= min[1]) sizing.now = to;
+    }
     open.get(w.id)?.setBounds(grow(sizing.now), false);
   },
   "size:end": (_, w) => {
@@ -400,13 +455,28 @@ const ACTIONS = {
   "gallery:open": (d) => openGallery(text(d) || undefined),
   "update:check": () => updates?.check(),
   "update:install": () => updates?.install(),
+  "news:open": (d) => {
+    // Only a story that is on the list, so a page cannot open anything else.
+    const link = headlines?.stories?.find((s) => s.link === d)?.link;
+    if (link) shell.openExternal(link);
+  },
+  /** Tries a feed before it is kept. Gives its name, or null when it is not one. */
+  "news:add": async (d) => {
+    const url = news.web(text(d).includes("://") ? d : `https://${text(d)}`);
+    const got = url && (await news.feed(null, url).catch((e) => (console.error("[news]", e.message), null)));
+    if (!got) return null;
+    setNews({ ...db.data.settings.news, own: [...db.data.settings.news.own, url] });
+    return got[0].from;
+  },
+  "news:choose": (d) => setNews(d),
   "city:find": (d) => weather.findCity(text(d)),
   settings: (d) => {
     const s = { ...db.data.settings };
     const pick = (k, list) => list.includes(d?.[k]) && (s[k] = d[k]);
     pick("units", ["c", "f"]);
     pick("hours", ["auto", "12", "24"]);
-    for (const k of ["sound", "snap", "startup", "updates", "notify"]) if (typeof d?.[k] === "boolean") s[k] = d[k];
+    for (const k of ["sound", "snap", "startup", "updates", "notify", "lowBattery"]) if (typeof d?.[k] === "boolean") s[k] = d[k];
+    if (d && "font" in d) s.font = L.font(d.font);
     const c = d?.city;
     const moved = c && typeof c.name === "string" && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180;
     if (moved) s.city = { name: c.name.slice(0, 80), area: text(c.area).slice(0, 120), lat: c.lat, lon: c.lon };
@@ -424,6 +494,10 @@ function time(what) {
   plan();
 }
 const myTimer = (w, timer) => (changeWidget(w.id, { timer }), plan());
+function setNews(chosen) {
+  change({ settings: { ...db.data.settings, news: news.choice(chosen) } });
+  updateNews(true);
+}
 function addTodos(lines) {
   let list = db.data.todos;
   for (const line of lines) {
@@ -442,7 +516,7 @@ ipcMain.handle("start", (event) => {
   from(event);
   const win = BrowserWindow.fromWebContents(event.sender);
   setImmediate(() => !win.isDestroyed() && sendPlace(win));
-  return { state: share(), walls, weather: forecast, health, edge: L.EDGE };
+  return { state: share(), walls, weather: forecast, health, news: headlines, edge: L.EDGE };
 });
 ipcMain.handle("act", (event, name, data) => {
   const id = from(event);
@@ -468,7 +542,9 @@ else {
     Menu.setApplicationMenu(null);
     db = store.open(app.getPath("userData"));
     protocol.handle("panes", serve);
-    session.defaultSession.setPermissionRequestHandler((_, __, answer) => answer(false));
+    // The list of installed fonts is the only thing a page may ask Windows for, and only the settings window.
+    session.defaultSession.setPermissionRequestHandler((from, what, answer) => answer(what === "local-fonts" && from === gallery?.webContents));
+    session.defaultSession.setPermissionCheckHandler((from, what) => what === "local-fonts" && from === gallery?.webContents);
     session.defaultSession.setSpellCheckerEnabled(false);
     await updateWalls();
     globalShortcut.register(KEY, raise);
@@ -482,7 +558,10 @@ else {
     screensChanged();
     ring();
     updateWeather();
-    updateHealth();
+    updateHealth().then(updateBatteries);
+    updateNews();
+    setInterval(updateBatteries, 60_000);
+    setInterval(() => updateNews(), 15 * 60_000);
     setInterval(updateWeather, 15 * 60_000);
     setInterval(updateHealth, 2000);
     setInterval(() => updateLive(), 3000);
@@ -491,6 +570,6 @@ else {
     wallpaper.watch(updateWalls);
     desktop.watch(() => [...open].filter(([id, win]) => !win.isDestroyed() && !widget(id)?.pinned).map(([, win]) => win));
     for (const e of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(e, screensChanged);
-    powerMonitor.on("resume", () => (ring(), updateWeather(true)));
+    powerMonitor.on("resume", () => (ring(), updateWeather(true), updateNews(true)));
   });
 }

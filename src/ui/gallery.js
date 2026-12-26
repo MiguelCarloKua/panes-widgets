@@ -1,10 +1,11 @@
-import { h, ICON, sky, setText } from "./draw.js";
+import { h, ICON, sky, setText, setFont, partName } from "./draw.js";
 import { paint } from "./glass.js";
 import { pip } from "./pip.js";
 const { panes } = window;
 const act = panes.act;
 const $ = (id) => document.getElementById(id);
-let state = (await panes.start()).state;
+const first = await panes.start();
+let state = first.state;
 const redraw = [];
 
 // ---------- pages
@@ -36,14 +37,17 @@ const ADD = [
   ["weather", null, "Weather", "Now, hours and days", "#2f7df0,#8fd0ff", sky("partly")],
   ["todo", null, "To-do", "A list with reminders", "#ffb340,#ff7a1a", `<svg viewBox="0 0 40 40" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 11 3 3 5-6M6 27l3 3 5-6M20 12h14M20 28h14"/></svg>`],
   ["buddy", null, "Pip", "Helps you sort it all", "#d9ceff,#9a86ee", pip("happy")],
+  ["news", null, "News", "Headlines you choose", "#f45b69,#b3264a", `<svg viewBox="0 0 40 40"><rect x="5" y="6" width="30" height="28" rx="5" fill="#fff"/><rect x="9.5" y="11" width="12" height="9" rx="2" fill="#f45b69"/><path d="M25 12.500h6M25 18h6M10 24.500h21M10 29h14" stroke="#33384a" stroke-width="2.4" stroke-linecap="round"/></svg>`],
+  ["computer", "devices", "Batteries", "Mouse, keyboard, headset", "#c9f2d9,#5cc98d", `<svg viewBox="0 0 40 40"><rect x="4" y="12" width="28" height="16" rx="5" fill="none" stroke="#123b28" stroke-width="2.6"/><path d="M35.5 17.500v5" stroke="#123b28" stroke-width="3" stroke-linecap="round"/><rect x="7.5" y="15.5" width="16" height="9" rx="2.5" fill="#123b28"/></svg>`],
   ["computer", null, "Computer", "How busy and how warm", "#1f2a37,#0f151d", `<svg viewBox="0 0 40 40" fill="none" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15" stroke="#33414f"/><path d="M20 5a15 15 0 0 1 14.3 19.5" stroke="#4be08d"/><circle cx="20" cy="20" r="7.5" stroke="#33414f"/><path d="M20 12.500a7.5 7.5 0 1 1-7.5 7.5" stroke="#5cb3ff"/></svg>`],
   ["timer", null, "Timer", "Counts down and rings", "#4b4f62,#1d2030", `<svg viewBox="0 0 40 40" fill="none" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15" stroke="#6b7189"/><path d="M20 5a15 15 0 1 1-13 22.5" stroke="#ff9f2e"/><path d="M20 12v8l5 3" stroke="#fff" stroke-width="3"/></svg>`],
   ["pomodoro", null, "Pomodoro", "Focus and breaks in turn", "#ff7a6b,#d92f2f", `<svg viewBox="0 0 40 40"><circle cx="20" cy="23" r="14" fill="#fff"/><path d="M20 11c-3-4-8-4-10-2 3 3 6 4 10 2Zm0 0c3-4 8-4 10-2-3 3-6 4-10 2Zm0 0V4" fill="#2fae62" stroke="#2fae62" stroke-width="2" stroke-linejoin="round"/><path d="M20 23v-6M20 23l4 3" stroke="#d92f2f" stroke-width="2.6" stroke-linecap="round"/></svg>`],
 ];
-const picOf = (w) => ADD.find(([type, face]) => type === w.type && (type !== "clock" || (face === "flip") === (w.face === "flip")));
+const picOf = (w) => ADD.find(([type, face]) => type === w.type && (type === "clock" ? (face === "flip") === (w.face === "flip") : type !== "computer" || (face === "devices") === !!w.show?.every((k) => k === "devices" || k === "battery" || k.startsWith("dev:"))));
 /** "Clock 2" when there are more of the same. */
 const nameOf = (w) => {
-  const name = picOf(w)[2], same = state.widgets.filter((x) => picOf(x)[2] === name);
+  const plain = (x) => (x.show?.length === 1 && x.show[0] !== "devices" ? partName(state, x.show[0]) : picOf(x)[2]);
+  const name = plain(w), same = state.widgets.filter((x) => plain(x) === name);
   return same.length > 1 ? `${name} ${same.indexOf(w) + 1}` : name;
 };
 const pic = ([, , , , c, svg]) => `<div class="pic" style="--c:linear-gradient(150deg,${c})">${svg}</div>`;
@@ -51,10 +55,11 @@ $("types").append(...ADD.map((it) => {
   const [type, face, name, words] = it;
   const li = h(`<li><button>${pic(it)}<div><b>${name}</b><span>${words}</span></div></button></li>`);
   li.firstElementChild.setAttribute("aria-label", `Add ${name}`);
-  li.firstElementChild.onclick = () => act("widget:add", { type, face: face ?? undefined });
+  li.firstElementChild.onclick = () => act("widget:add", type === "computer" ? { type, show: face && [face] } : { type, face: face ?? undefined });
   return li;
 }));
 $("tidy").onclick = () => act("tidy");
+let choosing = null, chip = null;
 redraw.push(() => {
   const focus = document.activeElement?.closest?.("#mine li")?.dataset.id;
   const at = [...$("mine").children].findIndex((l) => l.dataset.id === focus);
@@ -66,8 +71,30 @@ redraw.push(() => {
     li.querySelector(".bin").setAttribute("aria-label", `Remove ${name}`);
     li.querySelector(".edit").onclick = () => editLook(w.id);
     li.querySelector(".bin").onclick = () => act("widget:remove", w.id);
+    if (w.type === "computer" || w.type === "news") {
+      const b = h(`<button class="go what">${w.type === "news" ? "Choose news" : "Choose what"}</button>`);
+      b.setAttribute("aria-label", `Choose what ${name} shows`);
+      li.querySelector(".edit").before(b);
+      if (w.type === "news") b.onclick = () => open("settings:news");
+      else {
+        b.setAttribute("aria-expanded", choosing === w.id);
+        b.onclick = () => ((choosing = choosing === w.id ? null : w.id), use(state), document.querySelector(`#mine [data-id="${w.id}"] .what`)?.focus());
+        if (choosing === w.id) {
+          const keys = [...Object.keys(state.parts).filter((k) => k !== "battery" || first.health?.battery), ...Object.keys(state.devices).map((id) => `dev:${id}`)];
+          const box = li.appendChild(h(`<div class="chips" role="group" aria-label="What it shows"></div>`));
+          for (const k of [null, ...keys]) {
+            const c = h(`<button data-k="${k ?? ""}"></button>`);
+            c.textContent = k ? partName(state, k) : "Everything";
+            c.setAttribute("aria-pressed", k ? !!w.show?.includes(k) : !w.show);
+            c.onclick = () => ((chip = k ?? ""), act("widget:show", { id: w.id, key: k }));
+            box.append(c);
+          }
+        }
+      }
+    }
     return li;
   }) : [h(`<li class="none">Nothing here yet. Choose one above.</li>`)]));
+  if (chip !== null) return void ($("mine").querySelector(`[data-k="${chip}"]`)?.focus(), (chip = null));
   if (focus) ($("mine").children[Math.min(at, state.widgets.length - 1)]?.querySelector(".bin") ?? $("types").querySelector("button")).focus();
 });
 
@@ -128,6 +155,33 @@ group("Material", segments("surface", { liquid: "Liquid glass", frosted: "Froste
   looks.push((s) => (own.value = s.accent ?? "#ff9f2e"));
 }
 group("Text", segments("ink", { auto: "Automatic", light: "White", dark: "Dark" }));
+{
+  const OWN = [[null, "Inter"], ["Nunito", "Rounded"], ["Fraunces", "Classic"], ["JetBrains Mono", "Code"], ["Segoe UI Variable Display", "Windows"], ["Bahnschrift", "Road sign"]];
+  const el = h(`<div><div class="fonts">${OWN.map(([f, n]) => `<button data-f="${f ?? ""}" style="font-family:'${f ?? "Inter"}'"><b>10:09</b><span>${n}</span></button>`).join("")}</div><div class="more"><button class="go">More fonts on this computer</button><select aria-label="Fonts on this computer" hidden></select></div></div>`);
+  group("Font, for every widget", el);
+  const pickFont = (font) => act("settings", { font: font || null });
+  const select = el.querySelector("select"), more = el.querySelector(".more button");
+  for (const b of el.querySelectorAll("[data-f]")) {
+    b.onclick = () => pickFont(b.dataset.f);
+    redraw.push(() => b.setAttribute("aria-pressed", (state.settings.font ?? "") === b.dataset.f));
+  }
+  more.onclick = async () => {
+    const all = await window.queryLocalFonts().catch(() => []);
+    const names = [...new Set(all.map((f) => f.family))].sort((a, b) => a.localeCompare(b));
+    if (!names.length) return setText(more, "No other fonts could be read");
+    select.replaceChildren(new Option("Choose a font", ""), ...names.map((n) => Object.assign(new Option(n, n), { style: `font-family:"${CSS.escape(n)}"` })));
+    more.hidden = true;
+    select.hidden = false;
+    select.value = names.includes(state.settings.font) ? state.settings.font : "";
+    select.focus();
+  };
+  select.onchange = () => select.value && pickFont(select.value);
+  redraw.push(() => {
+    const own = state.settings.font;
+    if (own && !OWN.some(([f]) => f === own) && select.hidden) setText(more, `Now: ${own}. Choose another`);
+    $("preview").style.fontFamily = own ? `"${CSS.escape(own)}", Inter` : "";
+  });
+}
 function drawLook() {
   if (who && !target()) who = "";
   const s = current(), own = state.widgets.filter((w) => w.style);
@@ -179,6 +233,40 @@ toggle("notify", "Desktop notifications", () => state.settings.notify, (notify) 
   el.querySelector("button").onclick = async () => setText(el.querySelector("small"), (await act("note:test")) ? "Sent. If nothing appeared, allow Panes under Notifications in the Windows settings and turn off Do not disturb." : "Turn on desktop notifications first.");
 }
 toggle("sound", "Play a sound", () => state.settings.sound, (sound) => act("settings", { sound }));
+toggle("lowBattery", "Tell me when a battery runs low", () => state.settings.lowBattery, (lowBattery) => act("settings", { lowBattery }), "Once, at 15%, for wireless devices. It needs a Batteries or Computer widget.");
+title("News").id = "news";
+{
+  const el = fields.appendChild(h(`<div class="field news"><div class="chips" role="group" aria-label="News from"></div><form><input type="text" aria-label="Address of another news feed" placeholder="Add a feed, such as example.com/rss" autocomplete="off"><button class="go">Add</button></form><small role="status"></small></div>`));
+  const box = el.querySelector(".chips"), input = el.querySelector("input"), note = el.querySelector("small");
+  const choose = (what) => act("news:choose", { ...state.settings.news, ...what });
+  let last = null;
+  redraw.push(() => {
+    const n = state.settings.news, key = JSON.stringify(n);
+    if (key === last) return;
+    last = key;
+    const had = box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    box.replaceChildren(...Object.entries(state.feeds).map(([k, name]) => {
+      const b = h(`<button data-k="${k}" aria-pressed="${n.on.includes(k)}"></button>`);
+      b.textContent = name;
+      b.onclick = () => choose({ on: n.on.includes(k) ? n.on.filter((x) => x !== k) : [...n.on, k] });
+      return b;
+    }), ...n.own.map((u) => {
+      const b = h(`<button data-k="own" aria-pressed="true" title="Remove this feed"></button>`);
+      b.textContent = u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 44);
+      b.onclick = () => choose({ own: n.own.filter((x) => x !== u) });
+      return b;
+    }));
+    if (had) [...box.children].find((b) => b.dataset.k === had)?.focus();
+  });
+  el.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return;
+    setText(note, "Trying it");
+    const name = await act("news:add", input.value).catch(() => null);
+    setText(note, name ? `Added ${name}.` : "That address is not a news feed. Look for a link called RSS on the site.");
+    if (name) input.value = "";
+  };
+}
 title("Weather and time");
 {
   const el = fields.appendChild(h(`<div class="field city"><label for="city">City for the weather</label><span></span><form class="city"><input type="text" id="city" placeholder="Search for a city" autocomplete="off"><button>Search</button></form><div class="city" id="cities" role="status"></div></div>`));
@@ -210,7 +298,7 @@ number("long", "Long break minutes", 1, 90);
 number("every", "Rounds before a long break", 2, 10);
 toggle("auto", "Start the next part by itself", () => state.pomodoro.plan.auto, (auto) => act("pomodoro:plan", { auto }));
 title("Panes");
-toggle("snap", "Line widgets up", () => state.settings.snap, (snap) => act("settings", { snap }), "They settle beside each other and along the screen edge.");
+toggle("snap", "Space widgets evenly", () => state.settings.snap, (snap) => act("settings", { snap }), "While you drag, they line up and keep the same gap. Hold Alt to place one freely.");
 toggle("startup", "Open when Windows starts", () => state.settings.startup, (startup) => act("settings", { startup }));
 toggle("updates", "Update by itself", () => state.settings.updates, (updates) => act("settings", { updates }), "Looks for a new version a few times a day and installs it when Panes next closes.");
 {
@@ -237,7 +325,12 @@ toggle("updates", "Update by itself", () => state.settings.updates, (updates) =>
 }
 if (state.shortcut) row(`<span>Bring widgets to the front</span><kbd>${state.shortcut}</kbd>`);
 
-const open = (part) => (part?.startsWith("look:") ? editLook(part.slice(5)) : go(PAGES[part] ? part : "widgets"));
+const open = (part) => {
+  if (part?.startsWith("look:")) return editLook(part.slice(5));
+  const [page, spot] = (part ?? "").split(":");
+  go(PAGES[page] ? page : "widgets");
+  if (spot === "news") $("news").scrollIntoView();
+};
 const use = (s) => {
   state = s;
   redraw.forEach((r) => r());
